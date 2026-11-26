@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import {
   isAutoloadDisabled,
   hasResourceFilters,
@@ -19,7 +19,7 @@ import {
  */
 
 function dir(): string {
-  return mkdtempSync(join(tmpdir(), 'amulet-pkg-settings-'));
+  return tempDir('pkg-settings');
 }
 
 function writeSettings(file: string, settings: unknown): void {

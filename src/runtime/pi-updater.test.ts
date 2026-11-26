@@ -1,7 +1,7 @@
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import type { PiConfig } from '../config';
 import { PI_UPDATE_ARGS, updatePi } from './pi-updater';
 
@@ -23,7 +23,7 @@ const config = (binaryPath: string): PiConfig => ({
 
 /** Absolute path to an executable stub standing in for the global `pi`. */
 function fakePi(body: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'amulet-updater-'));
+  const dir = tempDir('updater-cli');
   const file = join(dir, 'pi');
   writeFileSync(file, `#!/bin/sh\n${body}\n`);
   chmodSync(file, 0o755);

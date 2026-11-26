@@ -1,13 +1,7 @@
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import type { PiConfig } from '../config';
 import {
   listPackages,
@@ -41,7 +35,7 @@ const config = (binaryPath: string): PiConfig => ({
 
 /** Absolute path to an executable stub standing in for the global `pi`. */
 function fakePi(body: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'amulet-package-cli-'));
+  const dir = tempDir('package-cli');
   const file = join(dir, 'pi');
   writeFileSync(file, `#!/bin/sh\n${body}\n`);
   chmodSync(file, 0o755);
@@ -50,8 +44,8 @@ function fakePi(body: string): string {
 
 /** A fresh pair of scope roots, with nothing declared in either. */
 function freshDirs(): PackageDirs & { userFile: string; projectFile: string } {
-  const agentDir = mkdtempSync(join(tmpdir(), 'amulet-package-agent-'));
-  const cwd = mkdtempSync(join(tmpdir(), 'amulet-package-cwd-'));
+  const agentDir = tempDir('package-agent');
+  const cwd = tempDir('package-cwd');
   mkdirSync(join(cwd, '.pi'), { recursive: true });
   return {
     agentDir,

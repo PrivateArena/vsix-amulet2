@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import {
   MAX_TOOL_IMAGE_BYTES,
   isSupportedImage,
@@ -15,7 +15,7 @@ import {
  * named, so what matters here is that the same path resolves the way the runtime resolved
  * it — and that the file, not its name, decides what reaches the webview.
  */
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amulet-tool-image-'));
+const dir = tempDir('tool-image');
 
 const PNG = Buffer.concat([
   Buffer.from('89504e470d0a1a0a', 'hex'),
@@ -42,10 +42,6 @@ function write(name: string, bytes: Buffer): string {
 }
 
 const shot = write('shot.png', PNG);
-
-afterAll(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
-});
 
 describe('sniffImageMime', () => {
   it('names the types the read tool can return', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
+import { tempDir } from '../../test/temp-sandbox';
 import {
   MAX_TRACKED_SUBAGENT_LOGS,
   SubagentLogIndex,
@@ -139,15 +139,11 @@ describe('isReadableLogfile', () => {
   });
 
   it('accepts a transcript that exists', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amulet-subagent-logs-'));
+    const dir = tempDir('subagent-logs');
     const file = path.join(dir, '2026-11-19T10-00-00-000_abc.jsonl');
     fs.writeFileSync(file, '{"type":"session"}\n');
-    try {
-      expect(isReadableLogfile(file)).toBe(true);
-      // A directory is not a file, however it is named.
-      expect(isReadableLogfile(dir)).toBe(false);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+    expect(isReadableLogfile(file)).toBe(true);
+    // A directory is not a file, however it is named.
+    expect(isReadableLogfile(dir)).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import type { CommandInfo } from '../../shared/protocol';
 import { MAX_PROMPT_RESOURCE_BYTES, readPromptResource } from './prompt-resource';
 
@@ -11,8 +11,8 @@ import { MAX_PROMPT_RESOURCE_BYTES, readPromptResource } from './prompt-resource
  * points outside the folders pi reports resources from.
  */
 
-const agentDir = resolve(join(realpathSync(tmpdir()), 'amulet-agent'));
-const cwd = resolve(join(realpathSync(tmpdir()), 'amulet-project'));
+const agentDir = tempDir('prompt-agent');
+const cwd = tempDir('prompt-project');
 const roots = { agentDir, cwd };
 
 const promptFile = join(agentDir, 'prompts', 'architect.md');
@@ -37,11 +37,6 @@ beforeAll(() => {
   );
   writeFileSync(join(cwd, '.pi', 'prompts', 'local.md'), 'Project prompt $@\n');
   writeFileSync(join(agentDir, 'prompts', 'huge.md'), 'x'.repeat(MAX_PROMPT_RESOURCE_BYTES + 10));
-});
-
-afterAll(() => {
-  rmSync(agentDir, { recursive: true, force: true });
-  rmSync(cwd, { recursive: true, force: true });
 });
 
 describe('readPromptResource', () => {

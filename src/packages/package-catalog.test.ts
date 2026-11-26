@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import {
   npmPackageName,
   packageRows,
@@ -16,8 +16,8 @@ import { readPackagesFile } from './package-settings';
  * pi loads fine.
  */
 
-const agentDir = mkdtempSync(join(tmpdir(), 'amulet-pkg-agent-'));
-const cwd = mkdtempSync(join(tmpdir(), 'amulet-pkg-cwd-'));
+const agentDir = tempDir('pkg-agent');
+const cwd = tempDir('pkg-cwd');
 const dirs = { agentDir, cwd };
 const userSettings = join(agentDir, 'settings.json');
 

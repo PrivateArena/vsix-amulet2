@@ -107,6 +107,9 @@ console.log(`pi ${piRef.version} — reader/writer: ${piRef.module}`);
 // ---------------------------------------------------------------------------
 
 const sandbox = mkdtempSync(join(tmpdir(), 'amulet-mcp-probe-'));
+// The parity run is a lot of assertions away from this line, and a throw in between must not leave
+// the fixtures on the ramdisk.
+process.once('exit', () => rmSync(sandbox, { recursive: true, force: true }));
 const agentDir = join(sandbox, 'agent');
 const cwd = join(sandbox, 'project');
 mkdirSync(join(cwd, '.pi'), { recursive: true });

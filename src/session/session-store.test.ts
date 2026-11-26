@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import {
   listSessions,
   readBranchCompactions,
@@ -15,7 +15,7 @@ import {
  * with the pruned model-context projection. What matters here is that the file is parsed the way
  * pi wrote it: an append log whose entries are not all on the branch being resumed.
  */
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amulet-session-store-'));
+const dir = tempDir('session-store');
 
 const line = (entry: unknown) => JSON.stringify(entry);
 
@@ -60,10 +60,6 @@ function writeSession(name: string, lines: string[]): string {
   fs.writeFileSync(filePath, `${lines.join('\n')}\n`, 'utf8');
   return filePath;
 }
-
-afterAll(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
-});
 
 describe('readBranchCompactions', () => {
   it('reads every boundary of the branch, oldest first, with its detail', () => {
@@ -199,7 +195,7 @@ describe('readBranchCompactions', () => {
  * edit yet. All of it has to stay cheap, so the reader walks regexes over the file rather than
  * `JSON.parse`ing megabytes — which is exactly where a silently-skipped line could come from.
  */
-const editsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'amulet-edits-'));
+const editsDir = tempDir('context-edits');
 
 /** One distinct ISO stamp per fixture line; pi stamps every entry it appends. */
 const t = (second: number) =>
@@ -327,10 +323,6 @@ function onlyEdit(edits: ContextEditRecord[]): ContextEditRecord {
   expect(edits).toHaveLength(1);
   return edits[0];
 }
-
-afterAll(() => {
-  fs.rmSync(editsDir, { recursive: true, force: true });
-});
 
 describe('readBranchContextEdits', () => {
   it('reports an omission with the output the model can no longer re-read', async () => {

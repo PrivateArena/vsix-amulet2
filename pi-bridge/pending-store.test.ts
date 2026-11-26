@@ -1,14 +1,13 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { tempDir } from '../test/temp-sandbox';
 import {
   PendingStore,
   matcherOf,
@@ -135,19 +134,12 @@ function textOf(message: AgentMessage | undefined): string {
     .join(' ');
 }
 
-const dirs: string[] = [];
-
 /** A session file in a fresh temp dir, as pi would have it: an existing folder, a `.jsonl` name. */
 function sessionFileIn(name: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'amulet-pending-'));
+  const dir = tempDir('pending');
   mkdirSync(join(dir, 'sessions'), { recursive: true });
-  dirs.push(dir);
   return join(dir, 'sessions', name);
 }
-
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-});
 
 describe('PendingStore.applyTo', () => {
   it('removes the addressed tool result and closes the orphan it would leave', async () => {

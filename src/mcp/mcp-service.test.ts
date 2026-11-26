@@ -1,13 +1,7 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import {
   globalMcpFile,
   listMcpServers,
@@ -26,8 +20,8 @@ import {
  */
 
 function freshDirs(): McpDirs {
-  const agentDir = mkdtempSync(join(tmpdir(), 'amulet-mcp-agent-'));
-  const cwd = mkdtempSync(join(tmpdir(), 'amulet-mcp-cwd-'));
+  const agentDir = tempDir('mcp-agent');
+  const cwd = tempDir('mcp-cwd');
   return { agentDir, cwd };
 }
 

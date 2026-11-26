@@ -1,13 +1,7 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { tempDir } from '../../test/temp-sandbox';
 import type { PiConfig } from '../config';
 import { buildStartupArgs } from './bootstrap';
 import {
@@ -45,12 +39,9 @@ function config(overrides: Partial<PiConfig> = {}): PiConfig {
   };
 }
 
-const dirs: string[] = [];
-
 /** A temp directory standing in for the installed extension, bundle included on request. */
 function fakeExtensionDir(withBundle: boolean = true): string {
-  const dir = mkdtempSync(join(tmpdir(), 'amulet-bridge-'));
-  dirs.push(dir);
+  const dir = tempDir('bridge-ext');
   if (withBundle) {
     const bundle = bridgeExtensionPath(dir);
     mkdirSync(dirname(bundle), { recursive: true });
@@ -62,10 +53,6 @@ function fakeExtensionDir(withBundle: boolean = true): string {
   }
   return dir;
 }
-
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-});
 
 describe('supportsBridge', () => {
   it('accepts the versions the bridge was verified against', () => {

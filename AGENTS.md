@@ -110,6 +110,12 @@ what it sees. It is the only thing standing between a mirrored rule and a silent
 ## Conventions
 
 - **TypeScript strict mode**, plus `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`. Keep code warning-clean.
+- **A test never arranges its own temp directory.** Disk fixtures come from [`test/temp-sandbox.ts`](test/temp-sandbox.ts):
+  `tempDir('mcp-agent')` returns a fresh folder inside the importing file's sandbox root, which is removed when that
+  file's tests finish (`afterAll`) and again on worker exit — so a thrown hook, a `--bail` or a failed run cannot litter
+  `/tmp`, which is a ramdisk on the development machine. `AMULET_TEST_TMP` relocates the sandboxes to a disk-backed
+  path. [`test/temp-sandbox.test.ts`](test/temp-sandbox.test.ts) fails the suite if any test file calls `mkdtempSync` or
+  `tmpdir()` itself.
 - **Formatting (Prettier, [`.prettierrc`](.prettierrc)):** single quotes, semicolons, 2-space indent (`useTabs: false`), trailing commas everywhere, `bracketSameLine: true`. Run `pnpm run format` before finishing. (Some existing files are tab-indented — Prettier is the source of truth; don't hand-match stray tabs.)
 - **Webview components** follow a per-folder pattern: `component-name/` containing `component-name.tsx`, `component-name.scss`, and `index.ts` (barrel export). File names are kebab-case; React component exports are PascalCase.
 - **Webview state:** [`zustand`](webview/src/store.ts) (`store.ts`, plus focused stores under `webview/src/stores/`). Prefer the store over prop-drilling for cross-cutting chat state.
