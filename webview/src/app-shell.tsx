@@ -9,6 +9,7 @@ import { projectFiles } from './stores/project-files-store';
 import { useCompactionHistoryStore } from './stores/compaction-history-store';
 import { useContextSurgeryStore } from './stores/context-surgery-store';
 import { usePackagesStore } from './stores/packages-store';
+import { useMcpStore } from './stores/mcp-store';
 import { usePromptDialogStore } from './stores/prompt-dialog-store';
 import { applyPrivacyConfig } from './stores/privacy-store';
 import { applyLineBreakConfig } from './stores/line-breaks-store';
@@ -68,6 +69,9 @@ export function Shell() {
       packages: (message) => usePackagesStore.getState().acceptList(message),
       packageOpResult: (message) =>
         usePackagesStore.getState().acceptOp(message.result),
+      // MCP servers come off the two mcp.json files, not off the wire, so they live with the dialog too.
+      mcpServers: (message) => useMcpStore.getState().acceptList(message),
+      mcpOpResult: (message) => useMcpStore.getState().acceptOp(message.result),
       // A prompt body is read off disk for one dialog, so it never enters chat state.
       promptResource: (message) =>
         usePromptDialogStore.getState().acceptResource(message),
@@ -85,7 +89,10 @@ export function Shell() {
           message.toolCallId,
           message.ok
             ? undefined
-            : { kind: message.kind, error: message.error ?? 'the bridge refused.' },
+            : {
+                kind: message.kind,
+                error: message.error ?? 'the bridge refused.',
+              },
         ),
       // The transcript row is the host's `notice`; this is only the panel's way back, and only while the
       // offer is live — a refused revert leaves nothing to undo.
@@ -122,6 +129,7 @@ export function Shell() {
   const sessionInfoOpen = useSessionInfoStore((s) => s.open);
   const compactionOpen = useCompactionHistoryStore((s) => s.openId !== null);
   const packagesOpen = usePackagesStore((s) => s.open);
+  const mcpOpen = useMcpStore((s) => s.open);
   const promptOpen = usePromptDialogStore((s) => s.target !== null);
   useEscapeKey(
     () => actions.abort(),
@@ -130,6 +138,7 @@ export function Shell() {
       !sessionInfoOpen &&
       !compactionOpen &&
       !packagesOpen &&
+      !mcpOpen &&
       !promptOpen,
   );
 

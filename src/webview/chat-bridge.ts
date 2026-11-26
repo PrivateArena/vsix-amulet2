@@ -11,6 +11,8 @@ import type {
   ExtensionUiRequest,
   HistoryMessage,
   HostMessage,
+  McpExposure,
+  McpOpResult,
   PackageScope,
   ProviderLoginRequest,
   PromptDisposition,
@@ -77,6 +79,14 @@ import {
   togglePackage,
 } from '../packages/package-service';
 import type { PackageDirs } from '../packages/package-catalog';
+import {
+  listMcpServers,
+  mcpFingerprintOf,
+  projectMcpFile,
+  setMcpEnabled,
+  setMcpExposure,
+  type McpDirs,
+} from '../mcp/mcp-service';
 import type { SessionManager } from '../session/session-manager';
 import {
   listSessions,
@@ -176,13 +186,15 @@ export class ChatBridge implements vscode.Disposable {
   /** True while a `pi update` child process is running (the menu is re-entrant). */
   private piUpdateInFlight = false;
   /**
-   * Fingerprint of the package declarations the bound runtime loaded, captured when its child started.
-   * Comparing a listing against it is what makes "pi is running something else than what the settings
-   * say now" visible — including when the edit came from a terminal and not from here.
+   * What the bound runtime's child read when it started, per settings file — package declarations and
+   * MCP servers. Comparing a listing against these is what makes "pi is running something else than
+   * what the files say now" visible, including when the edit came from a terminal and not from here.
+   * Both are captured in one place ({@link readFileBaselines}), because one child loaded both.
    */
   private packageBaseline: string | null = null;
-  /** Runtime instance {@link packageBaseline} belongs to; a new one has loaded something new. */
-  private packageRuntime: PiRuntime | null = null;
+  private mcpBaseline: string | null = null;
+  /** Runtime instance the two baselines describe; a new one has loaded something new. */
+  private filesRuntime: PiRuntime | null = null;
   /** Last phase seen from the bound runtime, so a restart is recognisable as the move into `ready`. */
   private lastPhase: RuntimeStatus['phase'] | null = null;
   /** The one `pi install`/`pi remove` child this bridge is waiting on, or null when idle. */
@@ -287,9 +299,9 @@ export class ChatBridge implements vscode.Disposable {
     // started before this webview existed is unobservable, and this is the closest honest answer).
     // Deliberately *not* re-captured on every connect: `restart` and a webview reload both reconnect
     // while the same declarations stand, and re-baselining there would hide a real pending change.
-    if (this.packageRuntime !== runtime) {
-      this.packageRuntime = runtime;
-      this.packageBaseline = this.readPackagesFingerprint();
+    if (this.filesRuntime !== runtime) {
+      this.filesRuntime = runtime;
+      this.readFileBaselines();
     }
     this.runtime = runtime;
     // Run-finished alerts are installed once per runtime rather than per surface, so a run reports once
@@ -371,16 +383,16 @@ export class ChatBridge implements vscode.Disposable {
   /**
    * Forward a runtime status, and remember what the child loaded on the way in.
    *
-   * The move into `ready` is the moment pi read its `settings.json`, so it is the only place the
-   * package baseline may be taken. Every attached surface sees the same transition, which is why this
-   * is not done in {@link connect}: after "Reload pi" the surfaces that did not ask for the reload
-   * would otherwise keep claiming a change that had long been applied.
+   * The move into `ready` is the moment pi read its `settings.json` and its `mcp.json`, so it is the
+   * only place either baseline may be taken. Every attached surface sees the same transition, which is
+   * why this is not done in {@link connect} alone: after "Reload pi" the surfaces that did not ask for
+   * the reload would otherwise keep claiming a change that had long been applied.
    */
   private onRuntimeStatus(status: RuntimeStatus): void {
     const previous = this.lastPhase;
     this.lastPhase = status.phase;
     if (status.phase === 'ready' && previous !== 'ready') {
-      this.packageBaseline = this.readPackagesFingerprint();
+      this.readFileBaselines();
     }
     this.post({ type: 'runtimeStatus', status });
   }
@@ -691,6 +703,23 @@ export class ChatBridge implements vscode.Disposable {
           return;
         case 'reloadPackages':
           this.reloadPackages(message.opId);
+          return;
+        case 'requestMcpServers':
+          this.pushMcpServers(message.requestId);
+          return;
+        case 'setMcpEnabled':
+          this.changeMcpEnabled(
+            message.name,
+            message.enabled,
+            message.inProject,
+            message.opId,
+          );
+          return;
+        case 'setMcpExposure':
+          this.changeMcpExposure(message.name, message.exposure, message.opId);
+          return;
+        case 'reloadMcpServers':
+          this.reloadMcp(message.opId);
           return;
         case 'requestSessions':
           await this.pushSessions();
@@ -1994,6 +2023,12 @@ export class ChatBridge implements vscode.Disposable {
     };
   }
 
+  /** Both baselines, from the same instant: one child started, and read both kinds of file. */
+  private readFileBaselines(): void {
+    this.packageBaseline = this.readPackagesFingerprint();
+    this.mcpBaseline = this.readMcpFingerprint();
+  }
+
   /** What the settings files declare right now, or null when they cannot be read at all. */
   private readPackagesFingerprint(): string | null {
     try {
@@ -2166,6 +2201,135 @@ export class ChatBridge implements vscode.Disposable {
         op: 'reload',
         opId,
         source: '',
+        ok: outcome === 'reloaded',
+        output:
+          outcome === 'reloaded'
+            ? undefined
+            : outcome === 'stale'
+              ? 'The pi runtimes did not come back — use "Reload Pi config" or check the log.'
+              : 'Reloading the pi runtimes timed out — check the log.',
+      },
+    });
+  }
+
+  // --- Pi MCP servers ------------------------------------------------------
+
+  /** The two directories every MCP question is about: the agent dir and the runtime's folder. */
+  private mcpDirs(): McpDirs {
+    return {
+      agentDir: readConfig().agentDir,
+      cwd: this.runtime?.cwd ?? this.sessions.activeCwd(),
+    };
+  }
+
+  /** What the `mcp.json` files declare right now, or null when they cannot be read at all. */
+  private readMcpFingerprint(): string | null {
+    try {
+      return mcpFingerprintOf(this.mcpDirs());
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Post the configured MCP servers. Read off disk and never gated on the runtime being ready, for the
+   * same reason as {@link pushPackages}: a server that wedges pi's startup is exactly the one the user
+   * must be able to disable, and asking the child is not possible anyway — pi has no MCP RPC command.
+   */
+  private pushMcpServers(requestId: number): void {
+    const dirs = this.mcpDirs();
+    try {
+      this.post({
+        type: 'mcpServers',
+        result: listMcpServers({ dirs, baseline: this.mcpBaseline, requestId }),
+      });
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      this.log.warn(`Could not list pi MCP servers: ${text}`);
+      // Answer anyway: a dialog left spinning is worse than one that says it could not read.
+      this.post({
+        type: 'mcpServers',
+        result: {
+          requestId,
+          cwd: dirs.cwd,
+          globalFile: '',
+          projectFile: projectMcpFile(dirs),
+          projectTrusted: false,
+          servers: [],
+          autoEnableCodemode: true,
+          reloadRequired: false,
+          errors: [text],
+        },
+      });
+    }
+  }
+
+  /**
+   * Post the outcome of one file edit, in both directions: the dialog needs it to retire "Saving…",
+   * and the log is the only place that records *which* file a click chose.
+   */
+  private reportMcp(result: McpOpResult, sentence: string): void {
+    if (result.ok) {
+      this.log.info(
+        `${sentence}${result.unchanged ? ' (already saved that way)' : ` in ${result.savedTo}`}; a reload is needed to apply it.`,
+      );
+    } else {
+      this.log.warn(`${sentence}: ${result.output}`);
+    }
+    this.post({ type: 'mcpOpResult', result });
+  }
+
+  /** Enable or disable one server, in the file that owns the decision — or as a project override. */
+  private changeMcpEnabled(
+    name: string,
+    enabled: boolean,
+    inProject: boolean,
+    opId: number,
+  ): void {
+    const result = setMcpEnabled({
+      dirs: this.mcpDirs(),
+      name,
+      enabled,
+      inProject,
+      opId,
+    });
+    this.reportMcp(
+      result,
+      `${enabled ? 'Enabled' : 'Disabled'} pi MCP server "${name}"${inProject ? ' for this project' : ''}`,
+    );
+  }
+
+  /** Change one server's exposure, in the file that already owns it (pi's own rule). */
+  private changeMcpExposure(
+    name: string,
+    exposure: McpExposure,
+    opId: number,
+  ): void {
+    const result = setMcpExposure({
+      dirs: this.mcpDirs(),
+      name,
+      exposure,
+      opId,
+    });
+    this.reportMcp(
+      result,
+      `Set pi MCP server "${name}" exposure to ${exposure}`,
+    );
+  }
+
+  /**
+   * Restart the runtimes so they connect what the `mcp.json` files now say. This is the same respawn
+   * "Reload pi packages" performs — and it resumes the current session, which is the point: reloading
+   * a server must not cost the conversation.
+   */
+  private async reloadMcp(opId: number): Promise<void> {
+    const outcome = await this.reloadPiRuntimes();
+    this.post({
+      type: 'mcpOpResult',
+      result: {
+        op: 'reload',
+        opId,
+        name: '',
         ok: outcome === 'reloaded',
         output:
           outcome === 'reloaded'

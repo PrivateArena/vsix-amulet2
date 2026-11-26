@@ -1,5 +1,6 @@
-import { LuExternalLink, LuPackage, LuSquarePen } from 'react-icons/lu';
+import { LuExternalLink, LuPackage, LuPlug, LuSquarePen } from 'react-icons/lu';
 import { actions } from '../../../apis/actions';
+import { openMcp } from '../../../stores/mcp-store';
 import { openPackages } from '../../../stores/packages-store';
 import { SessionDropdown } from '../../session-dd';
 import { Button } from '../../ui/button';
@@ -16,6 +17,14 @@ export function TopbarRight() {
         aria-label="Pi packages"
         title="Pi packages"
         onClick={() => openPackages()}
+      />
+      <Button
+        variant="ghost"
+        icon={LuPlug}
+        id="pi-mcp"
+        aria-label="Pi MCP"
+        title="Pi MCP"
+        onClick={() => openMcp()}
       />
       <SettingsMenu />
       <Button

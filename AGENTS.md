@@ -46,6 +46,7 @@ The two communicate only via `postMessage`. Both share a single source of truth 
 | Prompt-template & skill insert (the arguments dialog)                                                              | parity rules [`shared/prompt-template.ts`](shared/prompt-template.ts) · host reader [`src/prompts/prompt-resource.ts`](src/prompts/prompt-resource.ts) (name → pi's reported path, never a webview path) · routing `pushPromptResource` in [`src/webview/chat-bridge.ts`](src/webview/chat-bridge.ts) · webview [`webview/src/utils/prompt-insert.ts`](webview/src/utils/prompt-insert.ts), [`webview/src/stores/prompt-dialog-store.ts`](webview/src/stores/prompt-dialog-store.ts), [`webview/src/components/ui/prompt-dialog/`](webview/src/components/ui/prompt-dialog/)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | "Look at this" notifications (host-side)                                                                           | [`src/notify/`](src/notify/) — `run-report.ts` (which wire event is the final report), `approval-prompt.ts` (which dialog parks the run), `approval-ledger.ts` (which ones are still unanswered), `system-channel.ts` (OS notifier), `window-focus.ts` (click → raise this window), `notify-service.ts` (VS Code toast + status bar)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | pi package manager (installed list, enable/disable, install/remove)                                                | [`src/packages/`](src/packages/) — `package-settings.ts` reads/edits the `packages` arrays of pi's `settings.json`, `package-catalog.ts` resolves a source to its on-disk package, `package-service.ts` runs the `pi install`/`pi remove` child; state in [`webview/src/stores/packages-store.ts`](webview/src/stores/packages-store.ts), UI in [`webview/src/components/ui/packages-dialog/`](webview/src/components/ui/packages-dialog/), shared source rules in [`shared/pi-packages.ts`](shared/pi-packages.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| pi MCP manager (list, enable/disable, project override, exposure)                                                  | [`shared/pi-mcp.ts`](shared/pi-mcp.ts) — the rules, mirrored from pi's `loadMcpConfig`/`updateMcpServerConfig` · [`src/mcp/mcp-service.ts`](src/mcp/mcp-service.ts) — reads and patches the two `mcp.json` files · [`webview/src/stores/mcp-store.ts`](webview/src/stores/mcp-store.ts) + [`webview/src/components/ui/mcp-dialog/`](webview/src/components/ui/mcp-dialog/) — the `#pi-mcp` dialog · [`scripts/mcp-probe.mjs`](scripts/mcp-probe.mjs) — byte parity against the installed runtime                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Context surgery (Omit from context / Edit context content / Revert to this message)                                | contract [`shared/bridge-protocol.ts`](shared/bridge-protocol.ts) · the pi extension Amulet ships: [`pi-bridge/`](pi-bridge/) (`amulet-bridge.ts` command + hooks, `target-resolver.ts` handle→entry ids, `pending-store.ts` override map + sidecar) · loaded by [`src/runtime/bridge-args.ts`](src/runtime/bridge-args.ts) (`pi -e`) · host client [`src/webview/bridge-client.ts`](src/webview/bridge-client.ts) (reqId↔ack, 15 s watchdog) · durable state reader [`src/session/session-store.ts`](src/session/session-store.ts) (`readBranchContextEdits`) · transcript repair [`src/webview/history-repair.ts`](src/webview/history-repair.ts) · badges `ToolExec.ctxEdit` in [`webview/src/store.ts`](webview/src/store.ts), menu rules [`webview/src/components/exec-view/card-menu.ts`](webview/src/components/exec-view/card-menu.ts)                                                                                                                                                                                                                                                                                                                                                                                        |
 | Stop one command (Stop / Stop with reason, on a card **and** on a subagent's nested row), or stop one subagent run | same bridge, two ops: [`pi-bridge/tool-stop.ts`](pi-bridge/tool-stop.ts) (live-call board, the aim, the note) + [`pi-bridge/process-tree.ts`](pi-bridge/process-tree.ts) (process table, group kill) for `op: 'stop'`, and [`pi-bridge/subagent-stop.ts`](pi-bridge/subagent-stop.ts) (client of pi-subagent's `Symbol.for("pi-subagent.stop")`) for `op: 'stopSubagent'` · vocabulary + shell tool list + `StopKind` in [`shared/stop-command.ts`](shared/stop-command.ts) · ops and both acks in [`shared/bridge-protocol.ts`](shared/bridge-protocol.ts) · host `runStop`/`runStopSubagent` in [`src/webview/chat-bridge.ts`](src/webview/chat-bridge.ts), which posts `toolStopResult` · buttons [`webview/src/components/exec-view/stop-actions/`](webview/src/components/exec-view/stop-actions/) + in-flight/refusal state [`webview/src/stores/tool-stop-store.ts`](webview/src/stores/tool-stop-store.ts) + [`webview/src/components/ui/reason-dialog/`](webview/src/components/ui/reason-dialog/) · one gate `stopGateOf` in [`webview/src/components/exec-view/card-menu.ts`](webview/src/components/exec-view/card-menu.ts) · runtime proof [`scripts/stop-probe.mjs`](scripts/stop-probe.mjs) (`NESTED=1`, `STOP_RUN=1`) |
 | React app root + state                                                                                             | [`webview/src/App.tsx`](webview/src/App.tsx), [`webview/src/store.ts`](webview/src/store.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -99,6 +100,11 @@ the ack, and `node scripts/stop-probe.mjs "note"` runs the whole stop-a-hung-com
 A third harness skips Amulet entirely and drives the OS notification chain against the live desktop —
 `node scripts/notify-probe.mjs` resolves the window, posts a banner with a click action, prints the id it gets
 back and activates the window if the banner is clicked.
+
+A fourth checks a _file_ contract instead of a wire one: `node scripts/mcp-probe.mjs --cli` builds fixtures in a
+temp directory, runs pi's own `loadMcpConfig`/`updateMcpServerConfig` (deep-imported from the installed package)
+against Amulet's `shared/pi-mcp.ts`, compares the bytes each writes, and then asks the real `pi mcp list --json`
+what it sees. It is the only thing standing between a mirrored rule and a silently divergent one.
 
 ## Conventions
 
@@ -442,6 +448,61 @@ not. Read this before adding anything to that card:
   card really puts on screen), `webview/src/store.test.ts` (the trail crossing the wire on both an update and a settled
   result), `src/webview/subagent-logs.test.ts` (the host's path record). On the other side, `pi-subagent/__tests__/reasoning.test.ts`
   owns the clipping and the ordering of the trail.
+
+## Managing MCP means editing `mcp.json`, because pi exposes nothing else
+
+A `codemode` MCP server that registers 250 tools is the context problem this feature exists for, and pi 1.5.2 gives
+a client **no programmatic way** to turn one down: `docs/rpc-commands.md` has no `mcp` command, the ExtensionAPI only
+_adds_ servers to the current session (`pi.registerMcpServer` / `getMcpServers` — file-configured servers never appear
+there), the built-in MCP extension publishes nothing on a shared symbol (no `Symbol.for`, unlike pi-subagent's stop
+API), and `pi mcp` does add / remove / list / login / logout — no enable, no disable, no scope, and `pi mcp list`
+_connects_ to every enabled server, which is not something a dialog opens for. So **the two `mcp.json` files are the
+interface**, exactly as they are for pi's own `/mcp` TUI, and `shared/pi-mcp.ts` mirrors pi's reader and writer rather
+than paraphrasing its docs. Read this before changing any of it:
+
+- **Two files, and only these.** `<agentDir>/mcp.json` (global — `resolveAgentDir`, the same rule the packages dialog
+  uses) and `<cwd>/.pi/mcp.json` (project). The project file is read **only for a trusted project**, decided by
+  `resolveProjectTrust` — and `.pi/mcp.json` is itself in `TRUST_REQUIRING_PROJECT_FILES`, so a folder whose only
+  trust-requiring file _is_ that file has no stored decision and counts as untrusted: no project rows, no project
+  scope, no project writes. `mcpFingerprintOf` counts only what pi would actually read, so a file pi ignores can
+  never manufacture a pending reload.
+- **A project entry with no `command`/`url`/`type` is an override**, not a definition: it replaces only `enabled`,
+  `exposure` and `toolExposure` of the global server of that name and keeps everything else — including `env`,
+  `headers` and `auth`. That is why the dialog's project control copies _the state_ and never the entry: a project
+  file must not end up holding a credential it did not create. `isMcpServerOverride` is that rule.
+- **Defaults are deleted, not written.** `enabled: true` and `exposure: "codemode"` remove the key, so the file keeps
+  saying only what a human chose — but an **override** is exempt: it replaces the global entry, so it must state the
+  default explicitly or it would silently inherit whatever the global file says next month (`keepDefaults`).
+  `patchMcpServerText` preserves unrelated keys, key order and the file's own indentation, refuses rather than
+  inventing an entry, and lands through a temp file + rename (`writeTextAtomic`) because pi reads this file at every
+  `session_start` and a half-written config is a server that quietly never connects.
+- **Nothing is applied until a reload.** pi connects a session's servers at `session_start` (`docs/mcp.md`: "Run
+  `/reload` after adding, removing, or changing a server outside the session"), so a toggle is a promise about the
+  _next_ start, and the dialog says so with `reloadRequired` — `mcpBaseline` (taken where `packageBaseline` is taken:
+  at `connect()` for a runtime this surface has not seen, and on the transition into `ready`) against what the files
+  say now. The two baselines stay separate because a package edit is not an MCP edit, and **Reload pi** is
+  `reloadPiRuntimes()` — the same respawn, which **resumes the session**, so reloading a server never costs the
+  conversation.
+- **Where a click writes** follows pi's `saveConfig`: the override if one exists, else the file that defines the
+  server, unless the human asked for the project (`inProject`, offered only for a global server with no override in a
+  trusted folder). Once an override exists every later change lands in it — which is why such a row shows a
+  `project override` badge and no second scope control.
+- **There is no undo for an override, deliberately.** pi's own `/mcp` menu can only set a value _inside_ an existing
+  override; deleting one is ambiguous with a server the project itself defines. So this dialog has no delete, no add
+  and no credential editing at all — every operation is a value pi itself writes, and `toolExposure` is carried across
+  untouched so a hand-tuned per-tool table survives every click.
+- **Exposure is the control that answers "250 tools in my prompt".** `codemode` (default: scripts only) / `deferred`
+  (loaded by `tool_search`) / `direct` (declared to the model) / `hidden` (registered, unreachable): nothing is turned
+  off, the tools simply stop being declared. Amulet offers all four; pi's TUI menu lists three because `hidden` is
+  missing from its `EXPOSURE_DESCRIPTIONS` even though it is a legal `McpExposure`.
+- **A row states files, never connections.** No "connected", no tool count, no "needs sign-in" — those live in the
+  child and never cross the RPC pipe. An entry pi would skip (bad name, `sse`, no transport, a `-`/`_` namespace
+  collision) is listed anyway with pi's own sentence, because a server pi refused to load is the main reason a human
+  opens this dialog. And unlike context surgery or either Stop, none of this needs the bridge or a capability probe:
+  it works against any pi that reads `mcp.json`.
+- Verification: `shared/pi-mcp.test.ts` (every rule pinned to a line of pi's code), `src/mcp/mcp-service.test.ts`
+  (real temp files, both scopes, the trust gate, no temp-file litter), `node scripts/mcp-probe.mjs --cli` (byte-for-byte
+  parity and the real `pi mcp list` against the installed runtime).
 
 ## A streamed reply is chunked only when asked
 

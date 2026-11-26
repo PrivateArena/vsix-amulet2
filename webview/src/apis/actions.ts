@@ -1,6 +1,7 @@
 import type {
   Attachment,
   ExtensionUiResponse,
+  McpExposure,
   PackageScope,
   ProviderLoginRequest,
   ThinkingLevel,
@@ -188,6 +189,31 @@ export const actions = {
   /** Restart the pi runtimes so they load the declarations the settings files now hold. */
   reloadPackages: (opId: number) =>
     postMessage({ type: 'reloadPackages', opId }),
+
+  // pi MCP servers
+  /**
+   * Ask for the configured MCP servers (`mcpServers` HostMessage), on the same request-id rule as
+   * {@link requestPackages}: the two `mcp.json` files belong to the runtime's folder, so a listing
+   * that lands after a folder switch must not be drawn as the current one's.
+   */
+  requestMcpServers: (requestId: number) =>
+    postMessage({ type: 'requestMcpServers', requestId }),
+  /**
+   * Enable or disable one server, or copy its current state into a project override
+   * ({@link inProject}). The host edits the `mcp.json` that owns the decision; there is no RPC.
+   */
+  setMcpEnabled: (
+    opId: number,
+    name: string,
+    enabled: boolean,
+    inProject: boolean,
+  ) => postMessage({ type: 'setMcpEnabled', opId, name, enabled, inProject }),
+  /** Change one server's `exposure`, saved to the file that already owns the server. */
+  setMcpExposure: (opId: number, name: string, exposure: McpExposure) =>
+    postMessage({ type: 'setMcpExposure', opId, name, exposure }),
+  /** Restart the pi runtimes so they connect what the `mcp.json` files now say. */
+  reloadMcpServers: (opId: number) =>
+    postMessage({ type: 'reloadMcpServers', opId }),
 
   // provider login / auth.json
   requestAuthStatus: () => postMessage({ type: 'requestAuthStatus' }),

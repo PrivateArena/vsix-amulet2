@@ -18,6 +18,10 @@
 
 import type { PrivacyRule } from './privacy';
 import type { BridgeCapabilities } from './bridge-protocol';
+import type { McpExposure, McpServerRow } from './pi-mcp';
+
+/** The MCP row shapes the dialogs read, re-exported so `shared/protocol.ts` stays the one manifest. */
+export type { McpExposure, McpServerRow, McpScope } from './pi-mcp';
 import type { StopKind } from './stop-command';
 
 /**
@@ -1029,7 +1033,39 @@ export type WebviewMessage =
   /** Terminate the `pi install`/`pi remove` child this bridge is waiting on. */
   | { type: 'cancelPackageOperation' }
   /** Restart the pi runtimes so they load what the settings files now declare. */
-  | { type: 'reloadPackages'; opId: number };
+  | { type: 'reloadPackages'; opId: number }
+  /**
+   * Ask for the configured MCP servers (`mcpServers` HostMessage), addressed by the same
+   * request-id rule as `requestPackages`: the two `mcp.json` files belong to the runtime's
+   * folder, and a stale listing must not be drawn as the current one's.
+   */
+  | { type: 'requestMcpServers'; requestId: number }
+  /**
+   * Enable or disable one server by editing the `mcp.json` that owns that decision — pi's own
+   * rule, and the only route: pi exposes no RPC command and no CLI subcommand for it. With
+   * {@link inProject} the write is a **project override** of a global server (pi's "…in this
+   * project"), which the host refuses for a project it has not accepted as trusted.
+   */
+  | {
+      type: 'setMcpEnabled';
+      opId: number;
+      name: string;
+      enabled: boolean;
+      inProject: boolean;
+    }
+  /**
+   * Change one server's `exposure`, saved to the file that already owns the server — exactly
+   * what `/mcp`'s Exposure menu does, and the control that answers "this server put 250 tools in
+   * the prompt": nothing about the server is turned off, its tools simply stop being declared.
+   */
+  | {
+      type: 'setMcpExposure';
+      opId: number;
+      name: string;
+      exposure: McpExposure;
+    }
+  /** Restart the pi runtimes so they connect what the `mcp.json` files now say. */
+  | { type: 'reloadMcpServers'; opId: number };
 
 /** Messages sent from the extension host to the webview. */
 export type HostMessage =
@@ -1144,7 +1180,11 @@ export type HostMessage =
   /** Answer to `requestPackages`. */
   | { type: 'packages'; result: PackageListResult }
   /** Outcome of an install / remove / enable / disable / reload, shown inline in the dialog. */
-  | { type: 'packageOpResult'; result: PackageOpResult };
+  | { type: 'packageOpResult'; result: PackageOpResult }
+  /** Answer to `requestMcpServers`. */
+  | { type: 'mcpServers'; result: McpListResult }
+  /** Outcome of an enable / disable / exposure / reload, shown inline in the dialog. */
+  | { type: 'mcpOpResult'; result: McpOpResult };
 
 // ============================================================================
 // Context surgery (Omit / Edit context content / Revert)
@@ -1286,6 +1326,54 @@ export interface PackageOpResult {
   /** `pi` child exit code, or null when it never ran. Only for CLI-backed ops. */
   exitCode?: number | null;
   /** Failure detail or command output tail, so the dialog can say what the registry said. */
+  output?: string;
+}
+
+// ============================================================================
+// Pi MCP servers (the global and the project `mcp.json`)
+// ============================================================================
+
+/**
+ * One round trip of the MCP manager. Rows come from the two `mcp.json` files, never from the running
+ * child: pi has no RPC command for MCP state, so a row states what the **files** say, and
+ * {@link McpListResult.reloadRequired} is what says whether the running child agrees with them yet.
+ */
+export interface McpListResult {
+  requestId: number;
+  /** The runtime's folder, which owns the project file. */
+  cwd: string;
+  globalFile: string;
+  /** Path of the project file whether or not it is read — the dialog names where it would save. */
+  projectFile: string;
+  /** pi reads the project file only for a trusted project, so an untrusted one has no project scope. */
+  projectTrusted: boolean;
+  servers: McpServerRow[];
+  /**
+   * The files' `autoEnableCodemode` (default true, project over global). Read-only here: it is a
+   * setting of pi's rather than of this dialog's, but it decides whether a `codemode` server's tools
+   * are reachable at all, so a dialog that hid it would explain nothing when they are not.
+   */
+  autoEnableCodemode: boolean;
+  /** The files say something other than what the runtimes loaded. */
+  reloadRequired: boolean;
+  /** Per-file read/parse/entry failures, so a broken file explains its own missing row. */
+  errors: string[];
+}
+
+export type McpOperation = 'enable' | 'disable' | 'exposure' | 'reload';
+
+export interface McpOpResult {
+  op: McpOperation;
+  /** Id of the request that started this operation, so an answer is matched to the row that asked. */
+  opId: number;
+  /** Server the op acted on (`reload` has none). */
+  name: string;
+  ok: boolean;
+  /** File that was written, so the dialog can name where it saved, as `/mcp` does. */
+  savedTo?: string;
+  /** The file already said this, so nothing was written: not a failure, and no reload owed. */
+  unchanged?: boolean;
+  /** Failure detail, in pi's own sentence shape (`Could not update <file>: …`). */
   output?: string;
 }
 
