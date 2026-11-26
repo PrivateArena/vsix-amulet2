@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useChatState } from '../../contexts/chat-context';
 import { useComposerReserveStore } from '../../stores/composer-reserve-store';
+import { transcriptJump } from '../../stores/transcript-jump-store';
 import { useTurnNavStore } from '../../stores/turn-nav-store';
 import { AgentTimeline, EntryView } from '../entry-view';
 import { ChatFind, scrollRangesIntoView } from '../chat-find';
@@ -8,6 +9,12 @@ import { LogoIcon } from '../logo-icon';
 import { LogoText } from '../logo-text';
 import { ProgressBar } from '../progress-bar';
 import { CompactionCard, CompactionProgress } from './compaction-card';
+import {
+  headScrollTop,
+  isAboveTheView,
+  isAnchoredAtTheView,
+  previousPromptTop,
+} from './jump-controls/jump-targets';
 import { useTranscriptMenu } from './transcript-menu';
 import type { UiMessage } from '../../store';
 import './message-list.scss';
@@ -65,6 +72,16 @@ export function EntryList({
   // re-created, and the composer has no way to notice.
   const unregisterLog = useRef<(() => void) | null>(null);
   const stickToBottom = useRef(true);
+  /**
+   * The bottom state as it was last *reported* — to the composer's scrim and to the corner
+   * controls. Kept apart from `stickToBottom` on purpose, because the two are different facts
+   * that a jump separates: a jump says "stop following" while the position it left is still the
+   * bottom, and a scroll event that read the follow ref would arm it again mid-hop — which, with
+   * a reply streaming, is the follow yanking the view back before the jump has landed. The other
+   * direction is the same bug in reverse: an instant jump to the bottom pre-sets the follow, so
+   * its own scroll event would report nothing and the scrim would stay stuck on.
+   */
+  const reportedAtBottom = useRef(true);
   const setActiveUid = useTurnNavStore((s) => s.setActiveUid);
   // Our own menu over the transcript: VS Code's has nothing to say about markdown.
   const menu = useTranscriptMenu(listRef);
@@ -72,22 +89,49 @@ export function EntryList({
   /** Identity of the anchor list the topbar navigator walks (`data-turn` per turn). */
   const anchors = blocks.map((block) => block.key).join(' ');
 
-  /** Tell the topbar navigator which turn is currently anchored at the top. */
+  /**
+   * The head of every user turn, in the log's own document space — a head at `scrollTop` is
+   * sitting on the first visible line. Only the jump path pays for the whole scan; the anchor
+   * sync below reads the boxes itself and stops at the edge.
+   */
+  const turnHeadTops = useCallback((): number[] => {
+    const log = listRef.current;
+    if (!log) return [];
+    const scrollTop = log.scrollTop;
+    const logTop = log.getBoundingClientRect().top;
+    return Array.from(
+      log.querySelectorAll<HTMLElement>('[data-turn]'),
+      (turn) => turn.getBoundingClientRect().top - logTop + scrollTop,
+    );
+  }, []);
+
+  /**
+   * Tell the topbar navigator which turn is currently anchored at the top, and the corner
+   * jump controls whether there is a prompt above the view to go back to.
+   */
   const syncActiveTurn = useCallback(() => {
     const log = listRef.current;
     if (!log) return;
     const turns = Array.from(log.querySelectorAll<HTMLElement>('[data-turn]'));
     if (turns.length === 0) {
       setActiveUid(null);
+      transcriptJump.publish({ hasPrevious: false });
       return;
     }
-    const edge = log.getBoundingClientRect().top + 16;
-    let active = turns[0];
+    const scrollTop = log.scrollTop;
+    const logTop = log.getBoundingClientRect().top;
+    let activeUid = turns[0].dataset.turn ?? null;
+    let previous: number | null = null;
     for (const turn of turns) {
-      if (turn.getBoundingClientRect().top > edge) break;
-      active = turn;
+      const top = turn.getBoundingClientRect().top - logTop + scrollTop;
+      // Heads ascend, so the first one still below the edge ends the scan: the two rules
+      // below need nothing further down the list.
+      if (!isAnchoredAtTheView(top, scrollTop)) break;
+      activeUid = turn.dataset.turn ?? null;
+      if (isAboveTheView(top, scrollTop)) previous = top;
     }
-    setActiveUid(active.dataset.turn ?? null);
+    setActiveUid(activeUid);
+    transcriptJump.publish({ hasPrevious: previous !== null });
   }, [setActiveUid]);
 
   /**
@@ -142,7 +186,14 @@ export function EntryList({
   useEffect(() => {
     followToBottom();
     requestActiveTurnSync();
-  }, [messages, tools, streaming, compaction, followToBottom, requestActiveTurnSync]);
+  }, [
+    messages,
+    tools,
+    streaming,
+    compaction,
+    followToBottom,
+    requestActiveTurnSync,
+  ]);
 
   // A changed anchor list is a structural fact, so it is resolved immediately rather
   // than on the next frame — and that includes the follow: loading a session must not paint one
@@ -153,7 +204,31 @@ export function EntryList({
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [anchors, syncActiveTurn]);
 
-  // Publish the scroll handle the topbar navigator jumps through.
+  /**
+   * Move the log on purpose.
+   *
+   * A deliberate jump settles the follow first: `stickToBottom` is the difference between the view
+   * keeping what it jumped to and the next streamed token yanking it back to the tail. So the caller
+   * says whether the jump *rejoins* the newest row — everything else is a move away from it.
+   *
+   * `behavior` is the caller's too, and the distances justify the split: a hop to the previous prompt
+   * is short and reads as a move, while a scroll from the head to a long tail would be an animation
+   * nobody asked to watch — and a smooth one hands the intermediate positions back to the follow.
+   */
+  const jumpTo = useCallback(
+    (
+      log: HTMLDivElement,
+      top: number,
+      behavior: ScrollBehavior,
+      rejoins: boolean,
+    ) => {
+      stickToBottom.current = rejoins;
+      log.scrollTo({ top, behavior });
+    },
+    [],
+  );
+
+  // Publish the scroll handle the topbar navigator and the corner jump controls drive.
   useEffect(
     () =>
       useTurnNavStore.getState().register({
@@ -163,27 +238,45 @@ export function EntryList({
             `[data-turn="${CSS.escape(uid)}"]`,
           );
           if (!log || !turn) return;
-          // A jump is deliberate, so stop hugging the bottom: otherwise the next
-          // streamed delta would yank the view back down mid-read.
-          stickToBottom.current = false;
           const top =
             turn.getBoundingClientRect().top -
             log.getBoundingClientRect().top +
             log.scrollTop;
-          log.scrollTo({ top: Math.max(0, top - 8), behavior: 'smooth' });
+          jumpTo(log, headScrollTop(top), 'smooth', false);
+        },
+        scrollToPreviousPrompt: () => {
+          const log = listRef.current;
+          if (!log) return;
+          const scrollTop = log.scrollTop;
+          const target = previousPromptTop(turnHeadTops(), scrollTop);
+          // No earlier prompt: leave the view alone rather than surprising a reader.
+          if (target === null) return;
+          jumpTo(log, headScrollTop(target), 'smooth', false);
+        },
+        scrollToTop: () => {
+          const log = listRef.current;
+          if (log) jumpTo(log, 0, 'auto', false);
+        },
+        scrollToBottom: () => {
+          const log = listRef.current;
+          if (log) jumpTo(log, log.scrollHeight, 'auto', true);
         },
       }),
-    [],
+    [jumpTo, turnHeadTops],
   );
 
   const onScroll = () => {
     const el = listRef.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-    if (atBottom !== stickToBottom.current) {
+    // Compared against what was reported, not against the follow: see `reportedAtBottom`.
+    if (atBottom !== reportedAtBottom.current) {
+      reportedAtBottom.current = atBottom;
       stickToBottom.current = atBottom;
       onScrollAtBottomChange?.(atBottom);
     }
+    // The corner controls hide their own "down" on this, and nothing else subscribes.
+    transcriptJump.publish({ atBottom });
     requestActiveTurnSync();
   };
 

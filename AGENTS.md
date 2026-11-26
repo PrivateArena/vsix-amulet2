@@ -39,6 +39,7 @@ The two communicate only via `postMessage`. Both share a single source of truth 
 | Host↔webview bridge                                                                                                | [`src/webview/chat-bridge.ts`](src/webview/chat-bridge.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Pacing of a streamed reply (Reduced motion)                                                                        | [`src/webview/stream-pacer.ts`](src/webview/stream-pacer.ts) — folds one surface's deltas; `chat-bridge.ts` owns the pacer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Right-click menu on the chat body                                                                                  | [`webview/src/components/entry-list/transcript-menu.tsx`](webview/src/components/entry-list/transcript-menu.tsx), sources in [`webview/src/utils/md-units.ts`](webview/src/utils/md-units.ts), DOM→text in [`webview/src/utils/dom-markdown.ts`](webview/src/utils/dom-markdown.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| The corner jump controls of the transcript (up = previous prompt, right-click: the top, down = the newest row)     | [`webview/src/components/entry-list/jump-controls/`](webview/src/components/entry-list/jump-controls/) (`jump-targets.ts` is the rule) · [`webview/src/hooks/use-pointer-proximity.ts`](webview/src/hooks/use-pointer-proximity.ts) (the reveal) · [`webview/src/stores/transcript-jump-store.ts`](webview/src/stores/transcript-jump-store.ts) (what the log publishes)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | pi extension dialogs (pi-gate approvals)                                                                           | [`src/webview/ui-request-routing.ts`](src/webview/ui-request-routing.ts) (one owner, ack watchdog, single answer), [`src/webview/ui-surfaces.ts`](src/webview/ui-surfaces.ts) (surface registry + fan-out), [`webview/src/components/ui/permission-prompt/`](webview/src/components/ui/permission-prompt/)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Image results of a tool call                                                                                       | [`src/webview/tool-image.ts`](src/webview/tool-image.ts), [`webview/src/components/exec-view/tool-images/`](webview/src/components/exec-view/tool-images/) — base64 is stripped off the wire in [`shared/blocks.ts`](shared/blocks.ts) and re-read from disk when a card opens · the retention budget may retire pixels only for a tile nobody is showing, which that tile registers with `showImage`/`hideImage` (`ChatState.shownImages` in [`webview/src/store.ts`](webview/src/store.ts)) — retiring what an open card shows only buys the same read again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Subagent card (nested calls, thinking, status, transcript)                                                         | payload contract [`webview/src/components/exec-view/subagent-calls/subagent-details.ts`](webview/src/components/exec-view/subagent-calls/subagent-details.ts) · body [`.../subagent-calls/subagent-calls.tsx`](webview/src/components/exec-view/subagent-calls/subagent-calls.tsx) · host path record [`src/webview/subagent-logs.ts`](src/webview/subagent-logs.ts) · the other half of the same contract lives in `../pi-disciple/pi-subagent/card/details.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -540,6 +541,77 @@ on a `STREAM_PACE_MS` cadence instead. Read this before changing any of it:
   a memoised element, so the parse runs in an interruptible pass and a paragraph whose text did not change is never
   re-parsed; `ExecBlock` is memoised so a card whose call is not the one typing stays unrendered; and the transcript
   follows the bottom once per frame instead of once per delta.
+
+## The corner jump controls hide so the transcript can be read
+
+Two buttons at the bottom-right of `#chat-log` — **Jump to previous prompt** and **Jump to bottom** —
+are the mouse route back through a long session. They are webview-only, need no host message and no
+bridge: the log already owns the scroll position, and they ask it for a jump. Read this before
+changing any of it:
+
+- **The scroller is the only jumper, and it holds two separate bottom states.** `EntryList` publishes one
+  handle (`stores/turn-nav-store.ts`: `scrollToTurn`, `scrollToPreviousPrompt`, `scrollToTop`,
+  `scrollToBottom`) because that element also owns `stickToBottom`. A jump that ignored the follow would be
+  undone by the next streamed token, and the one jump _to_ the newest row is the reader rejoining the stream
+  — so only that one takes the follow back. Never scroll the log from a surface. `stickToBottom` is _should
+  the follow run_; a separate `reportedAtBottom` is _what the scrim and the corner were last told_, and
+  `onScroll` compares against the latter. Sharing one ref is the bug: a smooth hop upwards starts at the
+  bottom, so its own first scroll event reads `atBottom`, disagrees with the follow the jump just cleared,
+  and re-arms it — mid-reply, `followToBottom` then cancels the jump on the spot. The mirror case: an
+  instant jump to the bottom pre-sets the follow, so its scroll event reports nothing and the composer's
+  scrim stays stuck on the reply the reader asked to land on.
+- **The rule is a pure function, so a control cannot offer a jump it would refuse.**
+  `entry-list/jump-controls/jump-targets.ts` answers "which head is above the view" in the log's own
+  document space (`rect.top - logRect.top + scrollTop`), and the same predicate decides both whether the
+  button exists and where its click lands. "Previous prompt" is the **nearest** head above the top edge,
+  so the first click from the middle of a reply reveals the prompt that started that reply (the question
+  the reader is working through) and each further click walks one back. A slop of `HEAD_SLOP_PX` keeps a
+  head that merely crossed the edge from being its own "previous prompt" — that click would move nothing.
+- **Right-click is the long trip.** Going to the head of the transcript is a second gesture on the same
+  control, because a reader two hundred messages deep who wants the first thing they ever typed should
+  not click a hundred and forty times. The control lives outside `#chat-log`, so `preventDefault()` is
+  all it takes: the transcript's own context menu never sees the event.
+- **Hidden has to mean `pointer-events: none` on the container, not on the buttons.** The corner is
+  transcript, and `opacity: 0` does not remove hit-testing: a faded-out control still owns its box, so it
+  swallows the click that lands in the flex gap between the two buttons and kills a selection drag started
+  there. `pointer-events` is inherited, so `none` goes on `.jump-controls` and `auto` comes back on `.btn`
+  alone. A keyboard reader reaches the pair through the tab order, where `:focus-within` is the reveal — which
+  is also why `&:focus-visible` has to re-paint the focus halo the variant's own `box-shadow` outranks.
+- **A coarse pointer gets the pair always up.** There is no hover and no resting pointer on a touchscreen,
+  so `@media (pointer: coarse)` leaves the pair visible and tappable; the hook ignores `pointerType ===
+'touch'` rather than pretending a tap has a position near something.
+- **Proximity, not a padded hit-target.** `hooks/use-pointer-proximity.ts` asks whether the pointer is
+  inside `hotZone()` — the control's box reached out by `PROXIMITY_PX` — instead of laying an invisible
+  oversized hover pad over the corner, which would have been the same obstruction in another form. The
+  zone deliberately does **not** reach down: the composer hangs there, and a reach over the Send button
+  would reveal the pair every time a hand went to submit. Entering needs the zone and leaving needs it
+  grown by `PROXIMITY_HYSTERESIS_PX`, or a wheel gesture that jitters on its edge strobes the fade.
+- **No `getBoundingClientRect()` on a pointer path.** The box is read once and invalidated by the three
+  things that can actually move it: a window resize, the stack's own `ResizeObserver` (a button appearing
+  changes its height), and a `style` mutation — which is `reserveForComposer` moving the pair off a
+  composer that just grew.
+- **One measurement, two consumers.** `stores/composer-reserve-store.ts` already owns the composer's
+  measured height for the log's scroll padding; the controls' `bottom` comes from the same write, so a
+  growing textarea cannot leave the buttons under the composer or on top of it. A consumer that registers
+  after the composer's single `ResizeObserver` callback would otherwise keep the stylesheet's placeholder
+  forever, which is why `usePublishComposerHeight` replays the height on _either_ registration.
+  `clearComposerReserve` hands both elements their own value back.
+- **A button with nowhere to go is not rendered.** The log publishes `hasPrevious` and `atBottom` into
+  `stores/transcript-jump-store.ts`, and it publishes a value only when it **flips** — a scroll event is
+  one per pixel of wheel movement, and a store that wrote on each would repaint the corner on all of them.
+  `hasPrevious` rides the existing anchor scan in `syncActiveTurn`, which stops at the edge rather than
+  measuring the whole transcript every frame.
+- **Theme, not colour.** The pair is built from `--amulet-surface-elevated` / `--amulet-border-strong`
+  (the same surface and border tokens as `.chat-find`; the shadow is `-md`, a corner control is not a find
+  bar) and its rules are written at
+  `.jump-controls .btn.btn-secondary` so they outrank the button variants no matter which stylesheet the
+  bundler emits last.
+- Verification: `jump-targets.test.ts` (the walk, the slop, and the two edge rules agreeing with each
+  other), `use-pointer-proximity.test.ts` (the band), `jump-controls.test.tsx` (what each state puts on
+  screen), `transcript-jump-store.test.ts` (no notify for a scroll that changed nothing),
+  `composer-reserve-store.test.ts` (the shared measurement). Then an F5 pass: the pair appears only when
+  the pointer comes near the corner, the text underneath it is still selectable while it is gone, **Up**
+  walks the prompts, right-click goes to the top, and **Down** lands on a streaming reply and keeps it.
 
 ## Prompt templates and skills are inserted, never sent as commands
 

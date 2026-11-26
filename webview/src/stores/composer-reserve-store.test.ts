@@ -21,10 +21,27 @@ function fakeLog(): { log: HTMLElement; writes: () => string[] } {
   return { log: { style } as unknown as HTMLElement, writes: () => written };
 }
 
+/** Same trick for the corner control, which the store moves with `bottom` instead. */
+function fakeSlot(): { slot: HTMLElement; writes: () => string[] } {
+  const written: string[] = [];
+  let value = '';
+  const style = {
+    get bottom() {
+      return value;
+    },
+    set bottom(next: string) {
+      written.push(next);
+      value = next;
+    },
+  };
+  return { slot: { style } as unknown as HTMLElement, writes: () => written };
+}
+
 const store = () => useComposerReserveStore.getState();
 
 afterEach(() => {
   store().registerLog(null);
+  store().registerJumpSlot(null);
 });
 
 describe('composer reserve', () => {
@@ -71,5 +88,30 @@ describe('composer reserve', () => {
     reserveForComposer(80);
     clearComposerReserve();
     expect(writes()).toEqual(['84px', '']);
+  });
+
+  it('sits the jump controls above the composer it shares a corner with', () => {
+    const { slot, writes } = fakeSlot();
+    store().registerJumpSlot(slot);
+    // 80 of composer + 4 of tail gap + 8 of its own gap: one measurement, two consumers.
+    reserveForComposer(80);
+    expect(writes()).toEqual(['92px']);
+  });
+
+  it('moves the jump controls off a composer that grew, and not twice', () => {
+    const { slot, writes } = fakeSlot();
+    store().registerJumpSlot(slot);
+    reserveForComposer(80);
+    reserveForComposer(80);
+    reserveForComposer(120);
+    expect(writes()).toEqual(['92px', '132px']);
+  });
+
+  it('hands the slot its offset back with the log its padding', () => {
+    const { slot, writes } = fakeSlot();
+    store().registerJumpSlot(slot);
+    reserveForComposer(80);
+    clearComposerReserve();
+    expect(writes()).toEqual(['92px', '']);
   });
 });

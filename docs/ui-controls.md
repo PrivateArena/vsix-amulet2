@@ -75,6 +75,8 @@ Sticky approval alerts · Click to focus · Auto compact · Export chat · Chang
 | Name                               | selector                                                                                                     | File                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
 | Conversation scroll host           | `#chat-log`                                                                                                  | `entry-list/message-list.tsx`                        |
+| Jump to previous prompt            | `jump-to-previous-prompt` (right-click jumps to the top)                                                     | `entry-list/jump-controls/jump-controls.tsx`         |
+| Jump to bottom                     | `jump-to-bottom`                                                                                             | `entry-list/jump-controls/jump-controls.tsx`         |
 | Card overflow menu                 | `#card-menu` → `#card-menu-omit-from-context`, `#card-menu-edit-context-content`, `#card-menu-show-it-again` | `exec-view/tool-call-view.tsx`                       |
 | Card context trigger               | `.exec-ctx-trigger`                                                                                          | `exec-view/tool-call-view.tsx`                       |
 | Copy on a card                     | `.ctl-card-copy`                                                                                             | `exec-view/tool-call-view.tsx`                       |

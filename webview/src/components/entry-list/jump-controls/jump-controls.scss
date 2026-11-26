@@ -1,0 +1,86 @@
+/* Placeholder for the offset `reserveForComposer` writes once the composer has been measured:
+   the pair shares this bottom-right corner with the floating composer, so its real `bottom`
+   is the composer's height plus a gap — see `stores/composer-reserve-store.ts`, which owns the
+   one measurement. */
+$composer-tail-reserve: 108px;
+
+.jump-controls {
+  --jump-z: 110;
+  /* 8px is the scrollbar gutter `#chat-log` keeps stable, so the pair never sits on the thumb. */
+  --jump-inset-right: calc(var(--amulet-space-sm) + 8px);
+
+  position: absolute;
+  right: var(--jump-inset-right);
+  bottom: $composer-tail-reserve;
+  z-index: var(--jump-z);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--amulet-space-xs);
+  opacity: 0;
+  /*
+   * Hidden means *absent to the pointer*, not merely transparent: a faded-out control that still
+   * owns its box swallows the click landing on it and kills a selection drag started there, and
+   * the corner is transcript. So the container takes nothing, and `pointer-events` being inherited
+   * means neither does a button while it is invisible.
+   */
+  pointer-events: none;
+  transition: opacity var(--amulet-transition-fast) var(--amulet-ease-out);
+
+  /*
+   * `.btn.btn-secondary` (0,3,0) rather than `.btn` alone, so this outranks the variant rules
+   * in `ui/button/button.scss` no matter which stylesheet the bundler emits last. The tokens
+   * are the panel's own elevated surface + the theme's widget border, which is what every other
+   * floating control in here uses (`.chat-find`): no literal colour, so the pair tracks Cobalt2,
+   * a light theme and a high-contrast theme without being told to.
+   */
+  .btn.btn-secondary {
+    color: var(--amulet-fg-muted);
+    background-color: var(--amulet-surface-elevated);
+    border-color: var(--amulet-border-strong);
+    box-shadow: var(--amulet-shadow-md);
+
+    &:hover {
+      color: var(--amulet-fg);
+      background-color: var(--amulet-surface-hover);
+    }
+
+    &:active {
+      background-color: var(--amulet-surface-raise);
+      box-shadow: var(--amulet-shadow-sm);
+    }
+
+    &:focus-visible {
+      color: var(--amulet-fg);
+      /* The variant's resting shadow is painted by the rule above, which outranks
+         `.btn:focus-visible` in `ui/button/button.scss` — so the halo has to be re-added here,
+         or the tab order reveals the pair without ever showing which button holds it. */
+      box-shadow:
+        0 0 0 3px var(--amulet-focus-halo),
+        var(--amulet-shadow-md);
+    }
+  }
+
+  &.is-revealed,
+  &:focus-within {
+    opacity: 1;
+  }
+
+  /* Only the buttons, never the flex gap between them and never the container's own box. */
+  &.is-revealed .btn,
+  &:focus-within .btn {
+    pointer-events: auto;
+  }
+
+  /* A touchscreen has no hover and no resting pointer, so there is nothing to reveal: on a
+     coarse pointer the pair simply stays up, and the first tap is the one that acts. */
+  @media (pointer: coarse) {
+    & {
+      opacity: 1;
+    }
+
+    .btn {
+      pointer-events: auto;
+    }
+  }
+}

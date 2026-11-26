@@ -117,6 +117,7 @@ function usePublishComposerHeight(
   rootRef: React.RefObject<HTMLElement | null>,
 ) {
   const log = useComposerReserveStore((s) => s.log);
+  const jumpSlot = useComposerReserveStore((s) => s.jumpSlot);
   /** Last height the observer reported, so a transcript that mounts later gets it. */
   const lastHeight = useRef(0);
 
@@ -145,12 +146,13 @@ function usePublishComposerHeight(
     };
   }, [rootRef]);
 
-  // A transcript element that mounts later (a screen switch) starts on the stylesheet's
-  // placeholder gap, so hand it the height the observer already reported. The observer
-  // does not re-fire: the composer did not change size, only the element to write on.
+  // An element that mounts later (a screen switch, or the jump controls registering one render
+  // after the observer's single initial callback) starts on its stylesheet's placeholder, so hand
+  // it the height the observer already reported. The observer does not re-fire: the composer did
+  // not change size, only the element to write on.
   useEffect(() => {
-    if (log && lastHeight.current) reserveForComposer(lastHeight.current);
-  }, [log]);
+    if (lastHeight.current) reserveForComposer(lastHeight.current);
+  }, [log, jumpSlot]);
 }
 
 export const InputBar = forwardRef<HTMLTextAreaElement, {}>(
