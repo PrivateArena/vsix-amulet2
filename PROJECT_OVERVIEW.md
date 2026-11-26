@@ -63,6 +63,7 @@ pi-bridge/                amulet-bridge.ts (command + context/turn_end hooks), t
                           subagent-stop.ts (client of pi-subagent's stop API on the shared symbol)
 scripts/                  build-vsix.sh (gates+package), rpc-probe.mjs (raw wire capture), bridge-probe.mjs (real-child bridge ops),
                           stop-probe.mjs (live stop harness: command, nested, run)
+test/                     temp-sandbox.ts (the one place a test makes a folder on disk) + the guard test that polices it
 webview/                  -> PROJECT_OVERVIEW.webview.md
 ```
 

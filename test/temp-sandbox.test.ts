@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { PREFIX, reclaimSandboxes, sandboxBase } from './sandbox-folders';
 import { tempDir } from './temp-sandbox';
 
 /**
@@ -62,5 +63,56 @@ describe('tempDir', () => {
 
     // One removal at the end of the file, because one path owns them all.
     expect(dirname(one)).toBe(dirname(two));
+  });
+});
+
+describe('reclaimSandboxes', () => {
+  // A pid nothing can be using, checked rather than assumed: `kill -0` answers from the real table.
+  const deadPid = (() => {
+    for (let pid = 99_999; pid > 9_999; pid--) {
+      try {
+        process.kill(pid, 0);
+      } catch {
+        return pid;
+      }
+    }
+    return 0;
+  })();
+
+  const stub = (owner: number): string => {
+    const dir = join(sandboxBase(), `${PREFIX}${owner}-stub`);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+
+  it('takes the folder of a process that is gone', () => {
+    expect(deadPid).toBeGreaterThan(0);
+    const stale = stub(deadPid);
+
+    expect(reclaimSandboxes()).toBeGreaterThan(0);
+    expect(existsSync(stale)).toBe(false);
+  });
+
+  it("leaves a live owner's folder, and anything this suite did not name", () => {
+    const running = stub(process.pid);
+    const foreign = join(sandboxBase(), 'not-a-sandbox');
+    mkdirSync(foreign, { recursive: true });
+
+    reclaimSandboxes();
+
+    expect(existsSync(running)).toBe(true);
+    expect(existsSync(foreign)).toBe(true);
+    for (const dir of [running, foreign]) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('takes a folder whose owner says the run is over, though it is still alive', () => {
+    // pid 1 is the definition of a live process, so the owner argument is what removes this one —
+    // which is how the teardown collects a run's own folders without guessing at pids.
+    const finished = stub(1);
+
+    expect(reclaimSandboxes(1)).toBeGreaterThan(0);
+    expect(existsSync(finished)).toBe(false);
   });
 });

@@ -111,10 +111,13 @@ what it sees. It is the only thing standing between a mirrored rule and a silent
 
 - **TypeScript strict mode**, plus `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`. Keep code warning-clean.
 - **A test never arranges its own temp directory.** Disk fixtures come from [`test/temp-sandbox.ts`](test/temp-sandbox.ts):
-  `tempDir('mcp-agent')` returns a fresh folder inside the importing file's sandbox root, which is removed when that
-  file's tests finish (`afterAll`) and again on worker exit — so a thrown hook, a `--bail` or a failed run cannot litter
-  `/tmp`, which is a ramdisk on the development machine. `AMULET_TEST_TMP` relocates the sandboxes to a disk-backed
-  path. [`test/temp-sandbox.test.ts`](test/temp-sandbox.test.ts) fails the suite if any test file calls `mkdtempSync` or
+  `tempDir('mcp-agent')` returns a fresh folder inside the importing file's sandbox root. That root is released when the
+  file's tests finish (`afterAll`), collected again when the run ends ([`test/sandbox-teardown.ts`](test/sandbox-teardown.ts))
+  and reclaimed at the start of the next run — a sandbox is named `pi-test-<pid>-*`, so one is only ever removed once
+  its owning process is gone. The reason for three layers: `/tmp` is a ramdisk here, a vitest pool terminates a worker
+  without running its `exit` listeners, and a late async writer can `mkdir -p` a folder back after its file released it.
+  `PI_TEST_TMP` (the same knob [`../pi-disciple`](../pi-disciple) reads) relocates the sandboxes to a disk-backed path.
+  [`test/temp-sandbox.test.ts`](test/temp-sandbox.test.ts) fails the suite if any test file calls `mkdtempSync` or
   `tmpdir()` itself.
 - **Formatting (Prettier, [`.prettierrc`](.prettierrc)):** single quotes, semicolons, 2-space indent (`useTabs: false`), trailing commas everywhere, `bracketSameLine: true`. Run `pnpm run format` before finishing. (Some existing files are tab-indented — Prettier is the source of truth; don't hand-match stray tabs.)
 - **Webview components** follow a per-folder pattern: `component-name/` containing `component-name.tsx`, `component-name.scss`, and `index.ts` (barrel export). File names are kebab-case; React component exports are PascalCase.
