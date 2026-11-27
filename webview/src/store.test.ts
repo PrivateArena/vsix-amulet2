@@ -233,6 +233,26 @@ describe('reducer — history', () => {
     expect(next.tools['t1'].status).toBe('done');
     expect(next.tools['t1'].resultText).toBe('out');
   });
+  it('carries the runtime’s cost pair off a reloaded session', () => {
+    const messages = [
+      { role: 'user', content: [{ type: 'text', text: 'hi' }] },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'ok' }],
+        usage: {
+          input: 39,
+          output: 58,
+          cacheRead: 24_511,
+          cacheWrite: 0,
+          totalTokens: 24_608,
+        },
+        durationMs: 985,
+      },
+    ] as unknown as AppMessage[];
+    const next = reducer(initialState, host({ type: 'history', messages }));
+    // pi persists both halves beside the message, so a run’s speed outlives the process that measured it.
+    expect(next.messages[1].generated).toEqual({ outputTokens: 58, ms: 985 });
+  });
 });
 
 describe('reducer — streaming lifecycle (rpcEvent)', () => {
@@ -352,6 +372,97 @@ describe('reducer — streaming lifecycle (rpcEvent)', () => {
     s = reducer(s, host({ type: 'rpcEvent', event: { type: 'agent_end' } }));
     expect(s.messages[0].firstTokenAt).toBe(firstTokenAt);
     expect(s.messages[0].startedAt).toBe(startedAt);
+  });
+
+  it('keeps the runtime’s own cost pair from message_end', () => {
+    let s = reducer(
+      initialState,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_start',
+          message: { role: 'assistant', content: [] },
+        },
+      }),
+    );
+    // While the response is in flight the runtime has measured nothing yet — this is the pair the throughput
+    // readout would rather have than a character estimate.
+    expect(s.messages[0].generated).toBeUndefined();
+
+    s = reducer(
+      s,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'done' }],
+            usage: {
+              input: 9_020,
+              output: 29,
+              cacheRead: 24_607,
+              cacheWrite: 0,
+              totalTokens: 33_656,
+            },
+            durationMs: 6_598,
+          },
+        },
+      }),
+    );
+    // Both halves, from the capture of a real response with a big fresh prompt in front of 29 output tokens.
+    expect(s.messages[0].generated).toEqual({ outputTokens: 29, ms: 6_598 });
+  });
+
+  it('keeps no cost pair when the report is half', () => {
+    const end = (message: Record<string, unknown>) =>
+      reducer(
+        reducer(
+          initialState,
+          host({
+            type: 'rpcEvent',
+            event: {
+              type: 'message_start',
+              message: { role: 'assistant', content: [] },
+            },
+          }),
+        ),
+        host({ type: 'rpcEvent', event: { type: 'message_end', message } }),
+      ).messages[0].generated;
+
+    // A duration without output tokens (or tokens without a duration — a deferred response fetched later) is
+    // not a rate, and half a measurement on the state is how a readout ends up dividing by nothing.
+    expect(
+      end({ role: 'assistant', content: [], durationMs: 1_000 }),
+    ).toBeUndefined();
+    expect(
+      end({
+        role: 'assistant',
+        content: [],
+        usage: {
+          input: 0,
+          output: 12,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 12,
+        },
+      }),
+    ).toBeUndefined();
+    // Zero halves are the same case in different clothing.
+    expect(
+      end({
+        role: 'assistant',
+        content: [],
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+        },
+        durationMs: 900,
+      }),
+    ).toBeUndefined();
   });
 
   it('survives message events that arrive without a payload', () => {

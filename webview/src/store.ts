@@ -9,6 +9,7 @@ import type {
   ContentBlock,
   ContextEditView,
   ExtensionUiRequest,
+  GeneratedTokens,
   HistoryMessage,
   HostMessage,
   MessageEndEvent,
@@ -170,6 +171,13 @@ export interface UiMessage {
    */
   startedAt?: number;
   firstTokenAt?: number;
+  /**
+   * What this response cost the model, on the runtime's own clock: `usage.output` beside `durationMs`, both
+   * off the `message_end` payload. Present only once the response ended, because that is when the runtime
+   * reports them — and it is the pair the throughput readout prefers over anything measured in the renderer
+   * (`progress-bar/token-rate.ts`).
+   */
+  generated?: GeneratedTokens;
   attachments?: import('../../shared/protocol').Attachment[];
   /**
    * Set for a host-injected line (`notice`): it is not part of the reply above it, so the
@@ -297,6 +305,24 @@ function numberOr(value: unknown, fallback?: number): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/**
+ * The runtime's own cost pair for a finished assistant message, or nothing at all.
+ *
+ * Both halves are needed: `output` without `durationMs` is a numerator with no denominator (a deferred response
+ * fetched later has no duration), and a duration with no tokens is a response the model never wrote. A
+ * historical message that carries a `usage` but no `durationMs` therefore keeps no pair, exactly as a live one
+ * that has not ended yet keeps none.
+ */
+function generatedOf(m: AppMessage): GeneratedTokens | undefined {
+  const outputTokens = m.usage?.output;
+  const ms = m.durationMs;
+  if (typeof outputTokens !== 'number' || typeof ms !== 'number')
+    return undefined;
+  if (!Number.isFinite(outputTokens) || !Number.isFinite(ms)) return undefined;
+  if (outputTokens <= 0 || ms <= 0) return undefined;
+  return { outputTokens, ms };
+}
+
 function toUiMessage(m: AppMessage): UiMessage {
   return {
     uid: nextUid(),
@@ -306,6 +332,7 @@ function toUiMessage(m: AppMessage): UiMessage {
     usage: m.usage,
     model: m.model,
     timestamp: m.timestamp,
+    generated: generatedOf(m),
     attachments: m.attachments,
   };
 }
@@ -1034,6 +1061,8 @@ function applyRpcEvent(state: ChatState, event: RpcEvent): ChatState {
                 content: msg ? normalizeContent(msg.content) : m.content,
                 usage: msg?.usage ?? m.usage,
                 model: msg?.model ?? m.model,
+                // pi's own verdict on how long that response took to write, kept for the throughput readout.
+                generated: (msg && generatedOf(msg)) ?? m.generated,
                 streaming: false,
               }
             : m,

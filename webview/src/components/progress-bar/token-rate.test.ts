@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentBlock, Usage } from '../../../../shared/protocol';
 import {
+  CHARS_PER_TOKEN,
   countOutputTokens,
   estimateTokens,
   formatTokensPerSecond,
+  generatedTokensPerSecond,
+  generationMs,
   NO_BASELINE,
   prefillTokensPerSecond,
   promptTokens,
@@ -54,6 +57,7 @@ describe('token-rate — output counting', () => {
       uid: 'm1',
       tokens: 100,
       chars: 400,
+      charsPerToken: CHARS_PER_TOKEN,
     });
     expect(anchored.tokens).toBe(100);
 
@@ -99,8 +103,107 @@ describe('token-rate — output counting', () => {
       undefined,
       previous.baseline,
     );
-    expect(next.baseline).toEqual({ uid: 'm2', tokens: 0, chars: 0 });
+    expect(next.baseline).toEqual({
+      uid: 'm2',
+      tokens: 0,
+      chars: 0,
+      charsPerToken: CHARS_PER_TOKEN,
+    });
     expect(next.tokens).toBe(0);
+  });
+
+  it('learns this model\u2019s chars-per-token from its own reports', () => {
+    // Two reports 100 tokens apart, with 250 characters between them: the runtime has just said that one of
+    // its tokens costs 2.5 characters. The constant says 4, which is what made the readout report 60 % of the
+    // provider's figure on a reasoning model (measured 1.6\u20133.4 c/t on thinking-heavy output).
+    const first = countOutputTokens(
+      'm1',
+      text('x'.repeat(250)),
+      usage({ output: 40 }),
+      NO_BASELINE,
+    );
+    const second = countOutputTokens(
+      'm1',
+      text('x'.repeat(500)),
+      usage({ output: 140 }),
+      first.baseline,
+    );
+    // Half-way to the measurement, because one pair of reports is one sample and block ends can straddle a
+    // thinking block this side of the count.
+    expect(second.baseline.charsPerToken).toBeCloseTo(3.25, 5);
+    // The anchor sits exactly on the report, so nothing is estimated at this instant…
+    expect(second.tokens).toBe(140);
+    // …and what streams after it is counted at the measured rate: 325 more characters are 100 tokens, not
+    // the 81 that `CHARS_PER_TOKEN` would have called them.
+    expect(
+      countOutputTokens(
+        'm1',
+        text('x'.repeat(825)),
+        usage({ output: 140 }),
+        second.baseline,
+      ).tokens,
+    ).toBe(240);
+
+    // A tiny report step is noise, not a measurement: the calibration stays where it was.
+    const noisy = countOutputTokens(
+      'm1',
+      text('x'.repeat(520)),
+      usage({ output: 142 }),
+      second.baseline,
+    );
+    expect(noisy.baseline.charsPerToken).toBeCloseTo(3.25, 5);
+  });
+
+  it('carries the calibration into the next message instead of restarting at the constant', () => {
+    const first = countOutputTokens(
+      'm1',
+      text('x'.repeat(250)),
+      usage({ output: 40 }),
+      NO_BASELINE,
+    );
+    const learned = countOutputTokens(
+      'm1',
+      text('x'.repeat(500)),
+      usage({ output: 140 }),
+      first.baseline,
+    );
+    const next = countOutputTokens(
+      'm2',
+      text('x'.repeat(200)),
+      undefined,
+      learned.baseline,
+    );
+    // m2 has reported nothing, so all of it is estimate \u2014 at the rate this run already measured.
+    expect(next.baseline.charsPerToken).toBeCloseTo(3.25, 5);
+    expect(next.tokens).toBe(62);
+  });
+});
+
+describe('token-rate \u2014 the runtime\u2019s own clock', () => {
+  const gen = (outputTokens: number, ms: number) => ({ outputTokens, ms });
+
+  it('takes the prompt out of a response\u2019s time', () => {
+    // The measured case behind the whole change: a response with a 9 k-token fresh prompt wrote 29 tokens in
+    // 6 598 ms, almost all of it prefill. Left in, that prefill is the 4 t/s the readout used to print.
+    expect(generationMs(gen(400, 10_000), 2_000)).toBe(8_000);
+    // A decode window too thin to time is floored rather than divided by: a rate of infinity is not a speed.
+    expect(generationMs(gen(29, 6_598), 6_400)).toBe(250);
+    expect(generatedTokensPerSecond(gen(29, 6_598), 6_400)).toBe(116);
+    // No stamps yet (a message whose first token arrived before this client was looking): the whole span.
+    expect(generationMs(gen(29, 6_598), undefined)).toBe(6_598);
+    // The all-cached response, whose 985 ms is nearly pure decode: this is the provider's figure.
+    expect(generatedTokensPerSecond(gen(58, 985), undefined)).toBeCloseTo(
+      58.9,
+      1,
+    );
+  });
+
+  it('refuses a pair with a missing or empty half', () => {
+    expect(generatedTokensPerSecond(undefined, 100)).toBeNull();
+    expect(generatedTokensPerSecond(gen(0, 5_000), undefined)).toBeNull();
+    expect(generatedTokensPerSecond(gen(100, 0), undefined)).toBeNull();
+    // 40 tokens in 2 s: the figure is the run's, not the client's guess.
+    expect(generatedTokensPerSecond(gen(40, 2_000), undefined)).toBe(20);
   });
 });
 

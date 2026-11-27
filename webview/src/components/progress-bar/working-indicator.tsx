@@ -41,7 +41,7 @@ export function ProgressBar() {
             <>
               <span
                 className="progress-rate"
-                title="Output tokens per second (decode)">
+                title="Output tokens per second — what the model wrote, over the time the runtime says it spent writing it (its own clock, prompt processing excluded)">
                 {`D:${formatTokensPerSecond(decode)} t/s`}
               </span>
               {prefill != null && <span className="progress-rate-sep">|</span>}

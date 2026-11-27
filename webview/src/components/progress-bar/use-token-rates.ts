@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useChatState } from '../../contexts/chat-context';
 import type { UiMessage } from '../../store';
-import { createTurnMeter, NO_RATES, type TokenRates } from './turn-meter';
+import {
+  createTurnMeter,
+  NO_RATES,
+  type TokenRates,
+  type TurnMeter,
+} from './turn-meter';
 
 /** Re-measurement period: steadier than the delta stream, cheaper than one per token. */
 const TICK_MS = 400;
@@ -32,15 +37,27 @@ function streamingMessage(
  */
 export function useTokenRates(): TokenRates {
   const { messages, currentUid } = useChatState();
+  const meterRef = useRef<TurnMeter | null>(null);
+  if (!meterRef.current) meterRef.current = createTurnMeter();
   const targetRef = useRef<UiMessage | null>(null);
   const [rates, setRates] = useState<TokenRates>(NO_RATES);
 
+  // Runs after every render, and it is the only thing that tells the meter a response is over: the moment the
+  // streaming target moves, the message it *was* is still in this same array, now carrying the `generated`
+  // pair that `message_end` wrote into it. Nothing else can catch that instant — the next tick may already be
+  // looking at the following call, and a message that ended without ever becoming the target is not this run's.
   useEffect(() => {
-    targetRef.current = streamingMessage(messages, currentUid);
+    const next = streamingMessage(messages, currentUid);
+    const ended = targetRef.current;
+    if (ended && ended.uid !== next?.uid) {
+      const settled = messages.find((m) => m.uid === ended.uid) ?? ended;
+      meterRef.current?.fold(settled);
+    }
+    targetRef.current = next;
   });
 
   useEffect(() => {
-    const meter = createTurnMeter();
+    const meter = meterRef.current!;
     const tick = () => {
       const next = meter.measure(Date.now(), targetRef.current);
       setRates((prev) =>

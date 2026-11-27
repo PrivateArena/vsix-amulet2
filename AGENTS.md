@@ -561,6 +561,42 @@ on a `STREAM_PACE_MS` cadence instead. Read this before changing any of it:
   re-parsed; `ExecBlock` is memoised so a card whose call is not the one typing stays unrendered; and the transcript
   follows the bottom once per frame instead of once per delta.
 
+## A tokens-per-second readout is measured on the runtime's clock
+
+Both throughput figures — the **`D:` of the "Working" indicator** and the subagent card's `t/s` — divide output tokens
+by some interval, and there are two intervals available: the runtime's and the client's. They are not interchangeable,
+which is the whole reason Amulet's number used to read lower than a provider's dashboard. Read this before touching
+`progress-bar/token-rate.ts`, `turn-meter.ts` or `subagent-rate.ts`:
+
+- **The wire does carry the runtime's clock.** `message_end.message` arrives with `durationMs` — pi's monotonic
+  request-start→response-end span, beside `usage` and `timestamp` — verified against a live 1.6.1 child
+  (`scripts/rpc-probe.mjs` capture). The store keeps the pair as `UiMessage.generated` (via `generatedOf`, which needs
+  **both** halves: `usage.output` with no duration is a numerator with no denominator, and a deferred response has no
+  duration at all). It is absent while a response is in flight, because that is when the runtime reports it.
+- **`durationMs` is not decode time.** It contains the prefill, and a prompt re-sent to a large context is most of a
+  short response: a measured call wrote 29 tokens in 6 598 ms, which is 4.4 t/s on the raw pair and 60 t/s once the
+  measured time-to-first-token is subtracted (`generationMs`). Subtracting it is the single largest correction in the
+  feature. The floor in `generationMs` exists because a response whose first token _is_ its whole span would otherwise
+  divide by nothing.
+- **`CHARS_PER_TOKEN` is a starting value, never the answer.** The same model was measured across one session at 4.9,
+  3.3, 3.9 and 6.1 characters per output token (dense command JSON on one side, prose on the other), so a fixed
+  constant is wrong in both directions by up to 2×. `countOutputTokens` therefore _calibrates_: between two `usage`
+  reports of the same message the runtime has named the tokens and the client has counted the characters, and that pair
+  re-rates the estimate — carried into the next message of the run rather than restarted.
+- **A live client number is biased low and cannot be corrected.** The window's denominator is the interval between two
+  _arrivals_: network, the stdio hop, the pacer, and React are all inside it. That is why the window is a **seed** — it
+  starts from the run's measured figure (`fold` + `measuredRate`) and is clamped to `WINDOW_TRUST` (2×) of it, so an
+  estimate can move the readout but cannot outrun what the runtime actually reported. Measured end to end on the local
+  provider: the model wrote at 63–70 t/s, the raw pair said 7.1–66 depending on the prompt, the old uncalibrated window
+  said 38–52, the meter says 41–55 and anchors the next call at the measured figure.
+- **A child has no stream to sample,** so pi-subagent ships the summed pair instead (`details.generated`) and the card
+  divides it — see "What a subagent card is allowed to know". The two shapes are one type
+  (`GeneratedTokens` in `shared/protocol.ts`) with two documented scopes: per response on a message, per run on a card.
+- Verification: `token-rate.test.ts` (calibration, prefill subtraction, the refused halves), `turn-meter.test.ts` (fold
+  once, fold only what it watched, weighting, the clamp), `store.test.ts` (the pair off the wire and off a reload), and
+  the scratch harness `tmp/rate-check.ts` (gitignored; bundle it with esbuild and it drives the real meter against a
+  live child, printing the runtime's figure beside the meter's).
+
 ## The corner jump controls hide so the transcript can be read
 
 Two buttons at the bottom-right of `#chat-log` — **Jump to previous prompt** and **Jump to bottom** —

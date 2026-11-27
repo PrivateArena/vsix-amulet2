@@ -123,6 +123,20 @@ export interface Usage {
   };
 }
 
+/**
+ * Output tokens, and the time the model spent producing them.
+ *
+ * The one pair a throughput figure may be built from, because both halves come from the same clock — the
+ * runtime's. A client-side rate divides by the interval between two *arrivals*, which also pays for the
+ * network, for the stdio hop, and for the renderer; that number is always slower than the one the provider
+ * prints. Whoever fills this in says which scope the numbers cover: one response (`UiMessage.generated`), or
+ * a whole child run (`details.generated`, reported by pi-subagent).
+ */
+export interface GeneratedTokens {
+  outputTokens: number;
+  ms: number;
+}
+
 export interface Attachment {
   /** Unique id for the webview to track this attachment. */
   id: string;
@@ -177,6 +191,12 @@ export interface AppMessage {
    */
   content: ContentBlock[] | string;
   timestamp?: number;
+  /**
+   * Milliseconds from `timestamp` until this response ended, measured by the runtime with a monotonic clock.
+   * Only on a finished assistant response (and absent on a deferred one fetched later), which is why a rate
+   * built from it is folded in at `message_end` and never assumed while the call is in flight.
+   */
+  durationMs?: number;
   api?: string;
   provider?: string;
   model?: string;
