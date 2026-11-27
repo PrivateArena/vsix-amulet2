@@ -1094,6 +1094,83 @@ describe('reducer — nested (subagent) tool calls', () => {
     });
   });
 
+  it('carries the generation counters to the card, live and settled', () => {
+    // Both payloads are the real thing, captured from `pi --mode rpc` with the local pi-subagent loaded
+    // (tmp/subagent-rate-events.jsonl): the counters are the only speed a child can be measured by, since its
+    // token stream never reaches this wire.
+    let s = reducer(initialState, event(start));
+    s = reducer(
+      s,
+      event({
+        type: 'tool_execution_update',
+        toolCallId: PARENT,
+        toolName: 'subagent',
+        partialResult: {
+          content: [
+            { type: 'text', text: 'subagent running · turn 1 · 1 calls' },
+          ],
+          details: {
+            status: 'running',
+            role: 'explore',
+            displayName: 'Explore',
+            turns: 1,
+            toolCalls: 0,
+            elapsedMs: 1668,
+            phase: 'thinking',
+            generated: { outputTokens: 71, ms: 1654 },
+          },
+        },
+      }),
+    );
+    expect(s.tools[PARENT].details).toMatchObject({
+      generated: { outputTokens: 71, ms: 1654 },
+    });
+    // A heartbeat that reports nothing new keeps the counters: `details` is replaced only by a payload.
+    s = reducer(
+      s,
+      event({
+        type: 'tool_execution_update',
+        toolCallId: PARENT,
+        toolName: 'subagent',
+        partialResult: {
+          content: [{ type: 'text', text: 'subagent running · turn 1' }],
+        },
+      }),
+    );
+    expect(s.tools[PARENT].details).toMatchObject({
+      generated: { outputTokens: 71, ms: 1654 },
+    });
+    // The settled payload carries the run's totals, which is what a card opened after the run divides.
+    s = reducer(
+      s,
+      event({
+        type: 'tool_execution_end',
+        toolCallId: PARENT,
+        toolName: 'subagent',
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: '[subagent explore · DONE]\n\nIt reads JSONL.',
+            },
+          ],
+          details: {
+            status: 'completed',
+            exit: 'done',
+            turns: 1,
+            tokens: '2.7k token',
+            generated: { outputTokens: 279, ms: 5940 },
+          },
+        },
+        isError: false,
+        durationMs: 5961,
+      }),
+    );
+    expect(s.tools[PARENT].details).toMatchObject({
+      generated: { outputTokens: 279, ms: 5940 },
+    });
+  });
+
   it('records a truncated nested-call list from the settled tool result', () => {
     let s = reducer(initialState, event(start));
     s = reducer(s, event(nestedStart(1, 'ls')));

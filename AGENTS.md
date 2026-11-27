@@ -444,6 +444,16 @@ not. Read this before adding anything to that card:
   of a long run wants to know. `writing` is the weaker "a message is streaming with no call in it yet". The footer is
   `--amulet-fg-muted`, **not** `--amulet-fg-faint`: it is the card's own outcome statement and the faint tier sank into
   the card background on a dark theme.
+- **`details.generated` is the only speed a subagent card may show, and it is the model's own.** pi-subagent sums
+  `usage.output` and the per-response `durationMs` (pi stamps request start → response end) of every child response that
+  reported **both** halves, so the ratio leaves out the tools the child waited on. `details.tokens` is the whole bill — a
+  prompt re-sent every turn is most of it — and `elapsedMs` is wall clock, so dividing either by the other gives a number
+  that looks like throughput and is not. `subagent-rate.ts` differentiates the pair over a trailing span of _generation_
+  time and falls back to the whole run (which is what a card that mounted mid-run, or after it, can honestly say);
+  `use-subagent-rate.ts` folds it **during render**, because the payload carries its own clock, a meter that ignores an
+  unchanged counter is idempotent, and an effect would never run in the card's server render. An older runtime that
+  reports no field shows no rate — never `0 t/s`. Verification: `subagent-rate.test.ts`, `subagent-calls.test.tsx`, and a
+  live child's `tool_execution_update` carrying `details.generated: { outputTokens, ms }`.
 - **The transcript control is addressed by tool call id, never by a path.** pi-subagent writes two files per run —
   the child transcript (`<parent sessionDir>/subagent/<stamp>_<id>.jsonl`, whole thinking included) and its harness log
   (`<tmp>/pi-subagent/…jsonl`) — and names both in `details`. The host records them in `src/webview/subagent-logs.ts`

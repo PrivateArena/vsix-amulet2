@@ -28,6 +28,20 @@ export interface SubagentReasoningTurn {
   text: string;
 }
 
+/**
+ * What the child's model has produced, and the time it spent producing it.
+ *
+ * pi-subagent sums `usage.output` and the per-response `durationMs` of every response that reported both, so
+ * the pair always describes the same set of calls. This is the only speed a subagent card can be drawn from:
+ * `tokens` is the whole bill (prompts re-sent every turn included) and `elapsedMs` is wall clock (the child's
+ * tool calls included), and neither is how fast the model writes. See {@link subagentMetaLine} for where the
+ * ratio lands, and `subagent-rate.ts` for the maths.
+ */
+export interface SubagentGenerated {
+  outputTokens: number;
+  ms: number;
+}
+
 /** How the footer states the run's state, and what colour it states it in. */
 export interface SubagentStatus {
   text: string;
@@ -50,6 +64,8 @@ export interface SubagentDetailsView {
   tokens?: string;
   turns?: number;
   toolCalls?: number;
+  /** The run's production counters. Absent on a runtime that predates them, which means no speed to show. */
+  generated?: SubagentGenerated;
   /** Name of the tool the child is calling right now, for the live line. */
   activity?: string;
   elapsedMs?: number;
@@ -93,6 +109,18 @@ function line(value: unknown): string | undefined {
 
 function bool(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
+}
+
+/**
+ * The generation counters, narrowed. A payload that names only one half is not a rate, and a card must not
+ * invent the missing one — so anything incomplete reads as "no speed reported".
+ */
+function generatedOf(value: unknown): SubagentGenerated | undefined {
+  const raw = asRecord(value);
+  const outputTokens = num(raw.outputTokens);
+  const ms = num(raw.ms);
+  if (outputTokens == null || ms == null) return undefined;
+  return { outputTokens: Math.max(0, outputTokens), ms: Math.max(0, ms) };
 }
 
 /** An unknown string is not a phase: a card must not invent a state the runtime never reported. */
@@ -154,6 +182,7 @@ export function readSubagentDetails(
     tokens: str(raw.tokens),
     turns: num(raw.turns),
     toolCalls: num(raw.toolCalls),
+    generated: generatedOf(raw.generated),
     activity: str(raw.activity),
     phase: phaseOf(raw.phase),
     elapsedMs: num(raw.elapsedMs),
@@ -211,12 +240,16 @@ export function resolveSubagentCard(
 }
 
 /**
- * The quiet half of the card footer: role, counters, cost, model. The loud half — what the run is doing or
+ * The quiet half of the card footer: role, counters, speed, cost, model. The loud half — what the run is doing or
  * how it ended — is {@link subagentStatusOf}, which is why the exit and the current tool are not repeated here.
+ *
+ * `rateText` is the caller's measurement (see `subagent-rate.ts`), placed next to the elapsed time it belongs to
+ * rather than after the model name, so the two numbers that describe *this moment* read together.
  */
 export function subagentMetaLine(
   details: SubagentDetailsView,
   running: boolean,
+  rateText = '',
 ): string {
   const parts: string[] = [];
   const role = details.title ?? details.status;
@@ -233,6 +266,7 @@ export function subagentMetaLine(
     if (details.turns != null) parts.push(`${details.turns} turns`);
     if (details.toolCalls != null) parts.push(`${details.toolCalls} tool uses`);
   }
+  if (rateText) parts.push(rateText);
   if (details.tokens) parts.push(details.tokens);
   if (details.model) parts.push(details.model);
   return redactText(parts.join(' · '));

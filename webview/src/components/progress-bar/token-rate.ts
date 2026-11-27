@@ -1,5 +1,5 @@
 /**
- * Token-throughput maths for the live "Working" indicator.
+ * Token-throughput maths, shared by the live "Working" indicator and the subagent card.
  *
  * The pi wire carries no timing information at all: `message_update` deltas arrive
  * with a `usage` block that stays all-zero until the first `*_end` of the message,
@@ -123,6 +123,17 @@ export function timeToFirstToken(
 export function promptTokens(usage?: Usage): number {
   if (!usage) return 0;
   return (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+}
+
+/**
+ * A rate the way a human reads one: one decimal below 10, whole numbers above.
+ *
+ * Enough resolution to tell 8.4 t/s from 5.1 t/s on a slow local model, and none of the
+ * re-render churn that a hundred digits of a fast one would cause. Shared by the "Working"
+ * indicator and the subagent card so both round the same number the same way.
+ */
+export function roundTokenRate(rate: number): number {
+  return rate < 10 ? Math.round(rate * 10) / 10 : Math.round(rate);
 }
 
 export interface RateSample {

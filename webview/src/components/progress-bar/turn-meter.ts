@@ -10,6 +10,7 @@ import {
   countOutputTokens,
   NO_BASELINE,
   prefillTokensPerSecond,
+  roundTokenRate,
   timeToFirstToken,
   windowRate,
   type RateSample,
@@ -42,11 +43,6 @@ export interface MeteredMessage {
   /** Arrival stamps, see `UiMessage`. */
   startedAt?: number;
   firstTokenAt?: number;
-}
-
-/** One decimal below 10, whole numbers above — enough resolution, no re-render churn. */
-function roundRate(rate: number): number {
-  return rate < 10 ? Math.round(rate * 10) / 10 : Math.round(rate);
 }
 
 export interface TurnMeter {
@@ -127,8 +123,8 @@ export function createTurnMeter(): TurnMeter {
         samples.length = 0;
       }
       return {
-        decode: decode == null ? null : roundRate(decode),
-        prefill: prefill == null ? null : roundRate(prefill),
+        decode: decode == null ? null : roundTokenRate(decode),
+        prefill: prefill == null ? null : roundTokenRate(prefill),
       };
     },
   };

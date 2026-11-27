@@ -28,6 +28,8 @@ import {
   type SubagentDetailsView,
   type SubagentReasoningTurn,
 } from './subagent-details';
+import { subagentRateText } from './subagent-rate';
+import { useSubagentRate } from './use-subagent-rate';
 import { StopActions } from '../stop-actions';
 import { ToolImages } from '../tool-images';
 import './subagent-calls.scss';
@@ -76,7 +78,9 @@ export function SubagentCalls({
   outputsStored,
 }: SubagentCallsProps) {
   const running = status === 'running';
-  const meta = subagentMetaLine(details, running);
+  // The child's speed, from the counters on its own payload: a card cannot sample a stream it is never sent.
+  const rate = useSubagentRate(details.generated, running);
+  const meta = subagentMetaLine(details, running, subagentRateText(rate));
   const state = subagentStatusOf(details, running);
   // The list grows while the child works, and the interesting row is always the last
   // one — so it follows the calls, until the reader scrolls up to look at something.

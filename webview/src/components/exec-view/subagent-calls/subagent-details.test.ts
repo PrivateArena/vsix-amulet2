@@ -41,6 +41,36 @@ describe('readSubagentDetails', () => {
     });
   });
 
+  it('reads the production counters, and refuses half of a measurement', () => {
+    const view = readSubagentDetails({
+      status: 'running',
+      displayName: 'Explore',
+      role: 'explore',
+      generated: { outputTokens: 812, ms: 24_500 },
+    });
+    expect(view?.generated).toEqual({ outputTokens: 812, ms: 24_500 });
+    // Tokens with no time (or the reverse) cannot be divided, and a card must not supply the missing half.
+    expect(
+      readSubagentDetails({
+        displayName: 'Explore',
+        role: 'explore',
+        generated: { outputTokens: 812 },
+      })?.generated,
+    ).toBeUndefined();
+    expect(
+      readSubagentDetails({
+        displayName: 'Explore',
+        role: 'explore',
+        generated: { outputTokens: '812', ms: 1 },
+      })?.generated,
+    ).toBeUndefined();
+    // Absent on a runtime that predates the field — which is a card with no speed, never a zero.
+    expect(
+      readSubagentDetails({ displayName: 'Explore', role: 'explore' })
+        ?.generated,
+    ).toBeUndefined();
+  });
+
   it('reads the settled payload, including the report', () => {
     const view = readSubagentDetails({
       status: 'completed',
@@ -157,6 +187,32 @@ describe('subagentMetaLine', () => {
         false,
       ),
     ).toBe('Explore · 55 turns · 92 tool uses · 666k token · local/qwen');
+  });
+
+  it('puts the speed beside the time it was measured over', () => {
+    // The rate belongs with the run's own clock, not after the model name: the footer reads as
+    // "what it is doing · role · turns · elapsed · speed · cost · model".
+    expect(
+      subagentMetaLine(
+        { title: 'Review', turns: 7, elapsedMs: 32_000, model: 'local/qwen' },
+        true,
+        '8.4 t/s',
+      ),
+    ).toBe('Review · 7 turns · 32s · 8.4 t/s · local/qwen');
+    // No measurement, no part: a card never shows "0 t/s" for a child it cannot time.
+    expect(
+      subagentMetaLine(
+        { title: 'Review', turns: 7, elapsedMs: 32_000, model: 'local/qwen' },
+        true,
+      ),
+    ).toBe('Review · 7 turns · 32s · local/qwen');
+    expect(
+      subagentMetaLine(
+        { title: 'Review', turns: 7, tokens: '4.2k token' },
+        false,
+        '120 t/s',
+      ),
+    ).toBe('Review · 7 turns · 120 t/s · 4.2k token');
   });
 
   it('says a human stopped it, which is not the same as a child that failed', () => {

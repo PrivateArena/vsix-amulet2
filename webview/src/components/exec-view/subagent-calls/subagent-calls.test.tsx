@@ -112,6 +112,61 @@ describe('subagent card body', () => {
     expect(html).toContain('Explore · 4 turns');
   });
 
+  it('says how fast the child is writing', () => {
+    // The counters of a real run against a local provider: 279 output tokens in 5.94 s of the model's own
+    // time (`generated`), out of a 2.7 k token bill (`tokens`) that is mostly prompts re-sent every turn.
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        title: 'Review',
+        turns: 7,
+        elapsedMs: 32_000,
+        generated: { outputTokens: 279, ms: 5_940 },
+      },
+      calls: [],
+      tools: {},
+    });
+    // A card that has seen one payload shows the run so far; the newest-span window is what several
+    // renders across a long run produce.
+    expect(html).toContain('Review · 7 turns · 32s · 47 t/s');
+  });
+
+  it('shows no speed at all for a child it cannot yet time', () => {
+    const payload = {
+      toolCallId: 'P',
+      status: 'running' as const,
+      calls: [],
+      tools: {},
+    };
+    // An older pi-subagent reports no counters…
+    const none = body({
+      ...payload,
+      details: {
+        status: 'running',
+        title: 'Review',
+        turns: 7,
+        elapsedMs: 32_000,
+      },
+    });
+    expect(none).toContain('Review · 7 turns · 32s');
+    expect(none).not.toContain('t/s');
+    // …and a child whose only response finished in 1.6 s is not a measurement either. The first number
+    // from a live capture, and the footer waits rather than rounding a moment into a rate.
+    const tooShort = body({
+      ...payload,
+      details: {
+        status: 'running',
+        title: 'Review',
+        turns: 1,
+        elapsedMs: 1_668,
+        generated: { outputTokens: 71, ms: 1_654 },
+      },
+    });
+    expect(tooShort).not.toContain('t/s');
+  });
+
   it('shows what the child thought, newest first on screen', () => {
     const html = body({
       toolCallId: 'P',
