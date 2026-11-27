@@ -162,7 +162,11 @@ webview (React)              host (Node)                                pi --mod
 5. **Extension-UI closed loop** (pi-gate approvals): every live surface shows the dialog
    (`showUiRequest`), one bridge orchestrates (`beginUiRequest`/`armUiRequest`), and a surface proves it
    painted it (`extensionUiShown`/`ackUiRequest`) because `WebviewView.visible` is a pushed flag that lies in
-   both directions. Nobody proves it within `UI_DIALOG_ACK_TIMEOUT_MS` ⇒ VS Code's own dialog takes over.
+   both directions. Nobody proves it within `UI_DIALOG_ACK_TIMEOUT_MS` ⇒ VS Code's own dialog takes over —
+   unless the surface proves it is *queueing* the dialog behind the one it shows
+   (`extensionUiQueued`/`queueUiRequest`), which trades that watchdog for the long
+   `UI_DIALOG_QUEUE_TIMEOUT_MS` ceiling; the front dialog retiring hands the next one in line its paint
+   watchdog (`promoteNextQueuedDialog`, scoped per runtime by `DialogDeps.queueKey`).
    `answerUiRequest` is the only route to `extension_ui_response` and fires once per id; the other copies get
    `extensionUiDismiss`. No reply ⇒ pi resolves `undefined` ⇒ **deny**. Esc answers the dialog instead of
    aborting the run.

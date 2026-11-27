@@ -227,4 +227,7 @@ export const actions = {
   /** Report whether this webview really painted the dialog (see `extensionUiShown`). */
   extensionUiShown: (id: string, visible: boolean) =>
     postMessage({ type: 'extensionUiShown', id, visible }),
+  /** Report that this webview is holding the dialog behind the one it shows (see `extensionUiQueued`). */
+  extensionUiQueued: (id: string) =>
+    postMessage({ type: 'extensionUiQueued', id }),
 };

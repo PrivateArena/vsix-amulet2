@@ -13,13 +13,19 @@ import {
   isTrackingUiRequest,
   isUserVisibleUiMethod,
   pendingUiRequestCount,
+  queueUiRequest,
   releaseUiRequest,
   UI_DIALOG_ACK_TIMEOUT_MS,
+  UI_DIALOG_QUEUE_TIMEOUT_MS,
   type DialogDeps,
 } from './ui-request-routing';
 
+/** The queue a dialog belongs to, when the test does not care which one. */
+const ONE_RUNTIME = '/repo';
+
 /** Isolated assertion: the shared map is module state, so ids are torn down explicitly. */
-const neverAnswered = {
+const neverAnswered: DialogDeps = {
+  queueKey: ONE_RUNTIME,
   fallbackToNative: async () => null as ExtensionUiResponse | null,
   respond: () => {},
   dismiss: () => {},
@@ -56,6 +62,7 @@ function harness(id: string) {
   const dismissed: string[] = [];
   const logs: string[] = [];
   const deps = {
+    queueKey: ONE_RUNTIME,
     // The real native fallback only *returns* the answer; responding is the caller's job, and that split
     // is what the assertions below count on.
     fallbackToNative: vi.fn(async (req: ExtensionUiRequest) => {
@@ -178,6 +185,9 @@ describe('ackUiRequest', () => {
     vi.advanceTimersByTime(UI_DIALOG_ACK_TIMEOUT_MS + 10);
     await h.settle();
     expect(h.deps.fallbackToNative).not.toHaveBeenCalled();
+    // A tracked dialog outlives its test in a module-level map, and the queue rules read that map's order:
+    // leaking one here would silently become the front of every later queue.
+    releaseUiRequest('ack-visible');
   });
 
   it('a hidden surface is not proof: the native dialog still takes over', async () => {
@@ -198,6 +208,235 @@ describe('ackUiRequest', () => {
     expect(ackUiRequest('ack-gone', true)).toBe(false);
     expect(ackUiRequest('never-asked', true)).toBe(false);
     expect(h.dismissed).toEqual(['ack-gone']);
+  });
+});
+
+/**
+ * Two dialogs of one runtime: the front one is painted and proved, the second was accepted by a surface
+ * that is still showing the first, so all it can prove is its place in the queue.
+ */
+function queueHarness(
+  head = 'q-head',
+  tail = 'q-tail',
+  queueKey = ONE_RUNTIME,
+) {
+  const h = harness(head);
+  beginUiRequest(request(tail), { ...h.deps, queueKey });
+  armUiRequest(head, 1);
+  ackUiRequest(head, true);
+  armUiRequest(tail, 1);
+  expect(queueUiRequest(tail)).toBe(true);
+  return h;
+}
+
+describe('queueUiRequest', () => {
+  it('keeps a queued dialog out of VS Code while the one in front is unanswered', async () => {
+    const h = queueHarness();
+    // Everything but the queue ceiling: the human is allowed as long as that to answer the first question.
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_QUEUE_TIMEOUT_MS - 1);
+    await h.settle();
+    expect(h.deps.fallbackToNative).not.toHaveBeenCalled();
+    releaseUiRequest('q-head');
+    releaseUiRequest('q-tail');
+  });
+
+  it('asks VS Code anyway when a queue never advances', async () => {
+    const h = queueHarness();
+    // The surface that claimed it is queueing it can lose the ability to honour that (its view was hidden,
+    // its runtime swapped), and nothing else will ever promote the dialog. A backstop, not a race.
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_QUEUE_TIMEOUT_MS + 10);
+    await h.settle();
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+    expect(h.logs.join(' ')).toContain('still waiting behind another dialog');
+    releaseUiRequest('q-head');
+  });
+
+  it('restarts the watchdog for the queued dialog when the front one is answered', async () => {
+    const h = queueHarness();
+    expect(answerUiRequest('q-head', response('q-head'))).toBe(true);
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+    expect(h.logs.join(' ')).toContain(
+      'after the dialog in front of it was answered',
+    );
+    expect(h.dismissed).toEqual(['q-head', 'q-tail']);
+    // The head's own answer went out first, and only the tail was taken over natively.
+    expect(h.answered.map((r) => r.value)).toEqual(['allow', 'native']);
+  });
+
+  it('promotes the queue when the front dialog goes native instead of being answered', async () => {
+    const h = harness('q-nat-head');
+    beginUiRequest(request('q-nat-tail'), h.deps);
+    // A head no surface proved goes to VS Code, and its retirement is what starts the tail's clock.
+    armUiRequest('q-nat-head', 1);
+    armUiRequest('q-nat-tail', 1);
+    expect(queueUiRequest('q-nat-tail')).toBe(true);
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+    // The tail's grace period started when the front dialog retired, so it needs one of its own.
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(2);
+    expect(h.logs.join(' ')).toContain('still not painted');
+    releaseUiRequest('q-nat-tail');
+  });
+
+  it('never takes over a queued dialog that paints as soon as its turn comes', async () => {
+    const h = queueHarness();
+    answerUiRequest('q-head', response('q-head'));
+    // The surface that was holding the tail renders it the moment the head is gone, and proves it.
+    expect(ackUiRequest('q-tail', true)).toBe(true);
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    expect(h.deps.fallbackToNative).not.toHaveBeenCalled();
+    expect(h.dismissed).toEqual(['q-head']);
+    releaseUiRequest('q-tail');
+  });
+
+  it('promotes only the next dialog of the queue, never the whole tail', async () => {
+    const h = harness('t-head');
+    beginUiRequest(request('t-second'), h.deps);
+    beginUiRequest(request('t-third'), h.deps);
+    for (const id of ['t-head', 't-second', 't-third']) armUiRequest(id, 1);
+    ackUiRequest('t-head', true);
+    expect(queueUiRequest('t-second')).toBe(true);
+    expect(queueUiRequest('t-third')).toBe(true);
+    // The head is answered, so the second is due on the screen and proves it …
+    expect(answerUiRequest('t-head', response('t-head'))).toBe(true);
+    expect(ackUiRequest('t-second', true)).toBe(true);
+    // … and the third, still behind a painted dialog, must not have been handed a paint watchdog by the
+    // head's retirement — that clock belongs to the dialog a surface can actually be rendering.
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    expect(h.deps.fallbackToNative).not.toHaveBeenCalled();
+    // Answer the second, and only now does the third's own grace period start.
+    expect(answerUiRequest('t-second', response('t-second'))).toBe(true);
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+    expect(h.logs.join(' ')).toContain(
+      'after the dialog in front of it was answered',
+    );
+    expect(h.dismissed).toEqual(['t-head', 't-second', 't-third']);
+  });
+
+  it("restarts only the queue of the runtime that answered, not another folder's", async () => {
+    const h = harness('k-head-a');
+    beginUiRequest(request('k-tail-a'), h.deps);
+    beginUiRequest(request('k-head-b'), { ...h.deps, queueKey: '/other' });
+    beginUiRequest(request('k-tail-b'), { ...h.deps, queueKey: '/other' });
+    for (const id of ['k-head-a', 'k-tail-a', 'k-head-b', 'k-tail-b']) {
+      armUiRequest(id, 1);
+    }
+    ackUiRequest('k-head-a', true);
+    ackUiRequest('k-head-b', true);
+    expect(queueUiRequest('k-tail-a')).toBe(true);
+    expect(queueUiRequest('k-tail-b')).toBe(true);
+    answerUiRequest('k-head-a', response('k-head-a'));
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    // Only the folder that answered promotes its own waiting question …
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+    expect(h.answered.map((r) => r.value)).toEqual(['allow', 'native']);
+    // … and the other one is still holding its question back, unprompted.
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS * 4);
+    await h.settle();
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+    expect(isTrackingUiRequest('k-tail-b')).toBe(true);
+    for (const id of ['k-head-a', 'k-tail-a', 'k-head-b', 'k-tail-b']) {
+      releaseUiRequest(id);
+    }
+  });
+
+  it('a late queue report cannot take a promoted dialog off the paint watchdog', async () => {
+    const h = queueHarness();
+    // The front dialog is answered, so the tail is due on the screen and owns the short clock now.
+    expect(answerUiRequest('q-head', response('q-head'))).toBe(true);
+    // A webview that has not re-rendered yet still believes it is queueing that very dialog.
+    expect(queueUiRequest('q-tail')).toBe(false);
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    await h.settle();
+    // It is asked of VS Code on the paint clock, not five minutes later.
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+  });
+
+  it('a repeated queue report does not push the ceiling back', async () => {
+    const h = queueHarness();
+    // Surfaces re-announce their queue every time it changes; the deadline stays where the first report put
+    // it, or a busy transcript would keep a forgotten question postponed forever.
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_QUEUE_TIMEOUT_MS - 10);
+    expect(queueUiRequest('q-tail')).toBe(true);
+    await vi.advanceTimersByTimeAsync(20);
+    await h.settle();
+    expect(h.deps.fallbackToNative).toHaveBeenCalledTimes(1);
+    releaseUiRequest('q-head');
+  });
+
+  it('never promotes past a dialog a surface has put on screen', async () => {
+    const answered: ExtensionUiResponse[] = [];
+    const dismissed: string[] = [];
+    let resolveNative!: (r: ExtensionUiResponse | null) => void;
+    const deps: DialogDeps = {
+      queueKey: ONE_RUNTIME,
+      // VS Code's dialog stays open until the test answers it: a surface is dismissed from the head
+      // *before* the head retires, which is the window the promotion rule has to survive.
+      fallbackToNative: () => new Promise((r) => (resolveNative = r)),
+      respond: (r) => answered.push(r),
+      dismiss: (id) => dismissed.push(id),
+      log: () => {},
+    };
+    for (const id of ['p-head', 'p-second', 'p-third']) {
+      beginUiRequest(request(id), deps);
+    }
+    for (const id of ['p-head', 'p-second', 'p-third']) armUiRequest(id, 1);
+    expect(queueUiRequest('p-second')).toBe(true);
+    expect(queueUiRequest('p-third')).toBe(true);
+    // Nobody paints the head, so VS Code takes it …
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    expect(dismissed).toEqual(['p-head']);
+    // … which is exactly when the surface moves the second dialog on screen and proves it.
+    expect(ackUiRequest('p-second', true)).toBe(true);
+    // The human answers VS Code's dialog, and the head retires *after* that paint proof.
+    resolveNative(response('p-head'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(answered).toHaveLength(1);
+    // The third is behind a dialog that is on screen, so nothing may start its clock yet.
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS * 4);
+    expect(dismissed).toEqual(['p-head']);
+    // Answer the one on screen, and now the third gets its turn.
+    expect(answerUiRequest('p-second', response('p-second'))).toBe(true);
+    expect(dismissed).toEqual(['p-head', 'p-second']);
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS + 10);
+    expect(dismissed).toEqual(['p-head', 'p-second', 'p-third']);
+    releaseUiRequest('p-third');
+  });
+
+  it('refuses to call a painted dialog queued, or an unknown one', () => {
+    harness('q-painted');
+    armUiRequest('q-painted', 1);
+    ackUiRequest('q-painted', true);
+    expect(queueUiRequest('q-painted')).toBe(false);
+    expect(queueUiRequest('q-never-asked')).toBe(false);
+    releaseUiRequest('q-painted');
+  });
+
+  it('does not push the rest of the queue for a dialog answered behind the scenes', async () => {
+    const h = queueHarness('q-mid-head', 'q-mid-first');
+    beginUiRequest(request('q-mid-second'), h.deps);
+    armUiRequest('q-mid-second', 1);
+    expect(queueUiRequest('q-mid-second')).toBe(true);
+    // A surface closing answers the dialog waiting in the middle of the queue. The front one is still on
+    // screen, so nobody's turn has come up and the third question must stay held back.
+    expect(answerUiRequest('q-mid-first', response('q-mid-first'))).toBe(true);
+    await vi.advanceTimersByTimeAsync(UI_DIALOG_ACK_TIMEOUT_MS * 3);
+    await h.settle();
+    expect(h.deps.fallbackToNative).not.toHaveBeenCalled();
+    expect(isTrackingUiRequest('q-mid-second')).toBe(true);
+    releaseUiRequest('q-mid-head');
+    releaseUiRequest('q-mid-second');
   });
 });
 
@@ -223,6 +462,7 @@ describe('native fallback', () => {
     let resolveNative!: (r: ExtensionUiResponse | null) => void;
     const answered: ExtensionUiResponse[] = [];
     const deps = {
+      queueKey: ONE_RUNTIME,
       fallbackToNative: () =>
         new Promise<ExtensionUiResponse | null>((r) => (resolveNative = r)),
       respond: (r: ExtensionUiResponse) => answered.push(r),
@@ -245,6 +485,7 @@ describe('native fallback', () => {
   it('cancels the question when the native dialog itself fails', async () => {
     const answered: ExtensionUiResponse[] = [];
     const deps = {
+      queueKey: ONE_RUNTIME,
       fallbackToNative: async () => {
         throw new Error('no window');
       },
@@ -283,6 +524,29 @@ describe('housekeeping', () => {
     for (const id of [...ids, 'cap-new', 'cap-first']) releaseUiRequest(id);
     expect(pendingUiRequestCount()).toBe(0);
   });
+
+  it('evicts a dialog nobody painted before one a surface is showing', async () => {
+    const h = harness('ev-head');
+    armUiRequest('ev-head', 1);
+    // On screen: forgetting this id would lose the human's answer for good, because the request would no
+    // longer be tracked when the click arrives.
+    ackUiRequest('ev-head', true);
+    const ids = ['ev-head', 'ev-waiting'];
+    beginUiRequest(request('ev-waiting'), h.deps);
+    while (pendingUiRequestCount() < MAX_PENDING) {
+      const id = `ev-fill-${ids.length}`;
+      ids.push(id);
+      beginUiRequest(request(id), h.deps);
+    }
+    expect(beginUiRequest(request('ev-new'), h.deps)).toBe(true);
+    await h.settle();
+    // The queue's own backstop makes this cap reachable, so the victim is the oldest dialog nobody painted
+    // rather than the oldest request in the map.
+    expect(h.dismissed).toEqual(['ev-waiting']);
+    expect(isTrackingUiRequest('ev-head')).toBe(true);
+    for (const id of [...ids, 'ev-new']) releaseUiRequest(id);
+    expect(pendingUiRequestCount()).toBe(0);
+  });
 });
 
 describe('attention hooks', () => {
@@ -292,6 +556,7 @@ describe('attention hooks', () => {
   ) {
     const settled: string[] = [];
     const deps: DialogDeps = {
+      queueKey: ONE_RUNTIME,
       fallbackToNative: native,
       respond: () => {},
       dismiss: () => {},
@@ -371,6 +636,7 @@ describe('attention hooks', () => {
     const settled: string[] = [];
     const logs: string[] = [];
     const deps: DialogDeps = {
+      queueKey: ONE_RUNTIME,
       fallbackToNative: async () => null,
       respond: () => {},
       dismiss: () => {
@@ -389,6 +655,7 @@ describe('attention hooks', () => {
     const responses: ExtensionUiResponse[] = [];
     const logs: string[] = [];
     const deps: DialogDeps = {
+      queueKey: ONE_RUNTIME,
       fallbackToNative: async () => null,
       respond: (r) => responses.push(r),
       dismiss: () => {},

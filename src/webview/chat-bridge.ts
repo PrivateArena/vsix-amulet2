@@ -118,6 +118,7 @@ import {
   beginUiRequest,
   isModalUiMethod,
   isUserVisibleUiMethod,
+  queueUiRequest,
   type DialogDeps,
 } from './ui-request-routing';
 import {
@@ -923,6 +924,20 @@ export class ChatBridge implements vscode.Disposable {
           );
           ackUiRequest(message.id, message.visible);
           return;
+        case 'extensionUiQueued': {
+          // Proof from this webview that it *holds* the dialog, behind the one it is painting. It cannot
+          // paint this one yet, and a native question popping over the visible dialog is exactly what the
+          // human must not get — so the takeover waits. Two refusals keep the claim honest: the dialog must
+          // be one this surface was actually forwarded (a stale webview must not hold back a live runtime's
+          // question), and it must not be the queue's front, whose clock is the paint watchdog.
+          const held =
+            this.forwardedUi.has(message.id) && queueUiRequest(message.id);
+          this.log.info(
+            `[ui] ${message.id}: ${this.options.surfaceLabel} reported the dialog ` +
+              `queueing · ${held ? 'native takeover postponed' : 'ignored'}`,
+          );
+          return;
+        }
         case 'extensionUiResponse':
           // Routed through the dispatcher so the one-answer rule holds across surfaces.
           if (!answerUiRequest(message.response.id, message.response)) {
@@ -2621,7 +2636,9 @@ export class ChatBridge implements vscode.Disposable {
   /**
    * Route one `extension_ui_request` to the human. A modal request is shown on every surface of this
    * runtime and answered once by whoever gets the click first, with a native VS Code dialog as the
-   * fallback if no webview proves it painted one. See {@link ui-request-routing}.
+   * fallback if no webview proves it painted one — or is still going to: a surface that renders the dialog
+   * it is holding behind another one proves the *queue* instead (`extensionUiQueued`), which postpones that
+   * fallback rather than skipping it. See {@link ui-request-routing}.
    *
    * The two `approval*` deps are that routing's alert pair: claiming a request is what announces it (so N
    * surfaces still produce one notification), and the single-answer slot is what retires it — including
@@ -2653,6 +2670,9 @@ export class ChatBridge implements vscode.Disposable {
     }
 
     const deps: DialogDeps = {
+      // The queue a surface keeps is per child process: this is what scopes the "queued behind another
+      // dialog" suspension to the runtime that asked, and not to every folder's parked question.
+      queueKey: runtime.cwd,
       fallbackToNative: (request) =>
         handleExtensionUiRequest(request, this.log, (message) =>
           this.bridge.handleNotify(message),

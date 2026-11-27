@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ExtensionUiRequest } from '../../../../../shared/protocol';
 import { actions } from '../../../apis/actions';
@@ -7,6 +7,7 @@ import { useEscapeKey } from '../../../hooks/use-escape-key';
 import { useCopyFeedback } from '../../../hooks/use-copy-feedback';
 import { useListNavigation } from '../../../hooks/use-list-navigation';
 import { Button } from '../button';
+import { queuedDialogs } from './dialog-queue';
 import {
   buildUiResponse,
   dialogDraft,
@@ -28,15 +29,22 @@ import './permission-prompt.scss';
  */
 export function PermissionPrompt() {
   const pendingUi = useChatState().pendingUi;
+  // Everything behind the head cannot paint yet, and the host must hear that from this surface rather than
+  // conclude the dialog was never shown — see `dialog-queue`.
+  const queued = useMemo(() => queuedDialogs(pendingUi), [pendingUi]);
+  // Once per dialog: the host's ceiling is a deadline measured from the first report, and this list is
+  // rebuilt whenever the queue changes, so an unguarded effect would announce the same tail over and over.
+  const reported = useRef(new Set<string>());
+  useEffect(() => {
+    const fresh = queued.filter((id) => !reported.current.has(id));
+    for (const id of fresh) reported.current.add(id);
+    for (const id of fresh) actions.extensionUiQueued(id);
+  }, [queued]);
   const request = pendingUi[0];
   if (!request) return null;
   // Keyed by id so per-dialog state (focus ring, draft text) can't leak into the next question.
   return (
-    <PromptDialog
-      key={request.id}
-      request={request}
-      queued={pendingUi.length - 1}
-    />
+    <PromptDialog key={request.id} request={request} queued={queued.length} />
   );
 }
 

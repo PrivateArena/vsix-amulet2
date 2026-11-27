@@ -989,6 +989,16 @@ export type WebviewMessage =
    * measures 0×0 — and lets the host skip its native fallback.
    */
   | { type: 'extensionUiShown'; id: string; visible: boolean }
+  /**
+   * Proof that this webview is *holding* a forwarded dialog instead of painting it. A surface renders one
+   * question at a time, so a pi-gate approval and a subagent budget dialog can be parked at once and only
+   * the first can prove a paint — without this signal the host reads the second one's silence as "nobody
+   * showed it" and answers it through VS Code's own dialog, on top of the Amulet dialog still on screen.
+   * The host therefore postpones its native fallback until the dialog in front is answered, then gives this
+   * one a fresh window to paint — with a ceiling, so a queue that stopped advancing still reaches a human
+   * (see `queueUiRequest`).
+   */
+  | { type: 'extensionUiQueued'; id: string }
   | { type: 'openExternal'; url: string }
   | { type: 'copyText'; text: string }
   | { type: 'requestAuthStatus' }
