@@ -48,6 +48,12 @@ export interface TokenRates {
   decode: number | null;
   /** Prompt (prefill) tokens per second of the latest API call. */
   prefill: number | null;
+  /**
+   * True when `decode` is a character estimate rather than a counted figure — set only by the subagent
+   * fallback in `use-token-rates.ts` (the child's stream sample, see `subagent-rate.ts`), never by the turn
+   * meter, whose numbers are counted or calibrated against counted ones. The readout prints a `~` with it.
+   */
+  estimated?: boolean;
 }
 
 export const NO_RATES: TokenRates = { decode: null, prefill: null };

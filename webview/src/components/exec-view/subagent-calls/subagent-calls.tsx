@@ -25,6 +25,7 @@ import {
   subagentHasLog,
   subagentMetaLine,
   subagentStatusOf,
+  subagentTailLine,
   type SubagentDetailsView,
   type SubagentReasoningTurn,
 } from './subagent-details';
@@ -78,10 +79,27 @@ export function SubagentCalls({
   outputsStored,
 }: SubagentCallsProps) {
   const running = status === 'running';
-  // The child's speed, from the counters on its own payload: a card cannot sample a stream it is never sent.
-  const rate = useSubagentRate(details.generated, running);
+  // The child's speed: the live decode window while it writes, else the counters on its own payload —
+  // a card cannot sample a stream it is never sent.
+  const rate = useSubagentRate(details, running);
   const meta = subagentMetaLine(details, running, subagentRateText(rate));
   const state = subagentStatusOf(details, running);
+  const redact = useRedact();
+  // The response in flight, placed by its own channel — never interleaved into the nested-call list,
+  // which is anchored by call ids a thinking block or a report sentence does not have (AGENTS.md).
+  const stream = running ? details.stream : undefined;
+  const liveThought: SubagentReasoningTurn | null =
+    stream?.channel === 'thinking' && stream.tail
+      ? { turn: stream.turn, text: subagentTailLine(stream.tail) }
+      : null;
+  const liveCall =
+    stream?.channel === 'toolCall' && stream.tail
+      ? `${stream.tool ? `calling ${stream.tool}` : 'writing a call'}: ${subagentTailLine(stream.tail)}`
+      : null;
+  const liveReport =
+    stream?.channel === 'text' && stream.tail
+      ? subagentTailLine(stream.tail)
+      : null;
   // The list grows while the child works, and the interesting row is always the last
   // one — so it follows the calls, until the reader scrolls up to look at something.
   // A finished card keeps no such grip: opened later, it reads from the top.
@@ -106,11 +124,12 @@ export function SubagentCalls({
             />
           ))}
         </ul>
-      ) : reasoning?.length ? null : (
+      ) : reasoning?.length || liveCall || liveReport ? null : (
         <div className="sub-call-waiting">
           {running ? 'Waiting for the first call…' : 'No tool calls'}
         </div>
       )}
+      {liveCall && <div className="sub-call-live">{redact(liveCall)}</div>}
       {complete === false && (
         <div className="sub-call-note">
           Some calls were omitted from the runtime's nested-call record.
@@ -122,12 +141,19 @@ export function SubagentCalls({
           returned — outputs are only readable while it runs.
         </div>
       )}
-      {!!reasoning?.length && (
+      {(reasoning?.length || liveThought) && (
         <ThinkingSection
-          turns={reasoning}
+          turns={reasoning ?? []}
+          live={liveThought}
           running={running}
           truncated={details.reasoningTruncated}
         />
+      )}
+      {liveReport && (
+        <div className="sub-agent-report is-live">
+          <div className="sub-agent-report-label">Report</div>
+          <div className="sub-report-preview">{redact(liveReport)}</div>
+        </div>
       )}
       {report && (
         <div className="sub-agent-report">
@@ -181,17 +207,28 @@ function StateGlyph({ status }: { status: ToolExec['status'] }) {
  * because thinking is the cheapest thing on the wire to lose and the most expensive to send
  * whole. The transcript behind the footer's control is the complete record, which is what the
  * truncation note points at.
+ *
+ * `live` is the thought still being thought — the `details.stream` tail on the thinking channel,
+ * numbered with the stream's own turn and marked as in flight. It is the section's last row, not
+ * a row among the calls: a response has no call id to anchor it to.
  */
 function ThinkingSection({
   turns,
+  live,
   running,
   truncated,
 }: {
   turns: SubagentReasoningTurn[];
+  live?: SubagentReasoningTurn | null;
   running: boolean;
   truncated?: boolean;
 }) {
-  const follow = useStickToBottom<HTMLUListElement>(turns.length, running);
+  const follow = useStickToBottom<HTMLUListElement>(
+    turns.length + (live ? 1 : 0),
+    running,
+  );
+  // Only one row is "the newest": with a live tail open, the last settled thought closes again.
+  const lastSettled = live ? -1 : turns.length - 1;
   return (
     <div className="sub-agent-thinking">
       <div className="sub-agent-report-label">Thinking</div>
@@ -203,10 +240,13 @@ function ThinkingSection({
           <ThinkingRow
             key={`${entry.turn}:${index}`}
             entry={entry}
-            latest={index === turns.length - 1}
+            latest={index === lastSettled}
             running={running}
           />
         ))}
+        {live && (
+          <ThinkingRow key="live" entry={live} latest running={running} live />
+        )}
       </ul>
       {truncated && (
         <div className="sub-call-info">
@@ -223,24 +263,33 @@ function ThinkingSection({
  * Same idiom as a call row, because it is the same kind of thing — a step the child took, with
  * a body nobody needs while the list is being scanned. The newest one opens itself while the run
  * is going, which is the only thought the reader is watching.
+ *
+ * A `live` row is the response still streaming: a pulse instead of the brain glyph, and its text is
+ * already the newest-first one-liner the card clipped from the stream tail, so the preview shows the
+ * end of what the model has written rather than the beginning of a thought that is not finished.
  */
 function ThinkingRow({
   entry,
   latest,
   running,
+  live,
 }: {
   entry: SubagentReasoningTurn;
   latest: boolean;
   running: boolean;
+  live?: boolean;
 }) {
   const redact = useRedact();
   const text = redact(entry.text);
   const [open, setOpen] = useState(latest && running);
   // The preview is the thought's own first line, so it is the censored text — and the body below renders
   // `text` for the same reason: nothing here is ever handed back to the run.
-  const preview = oneLine(text.split('\n')[0] ?? '') || 'Thought';
+  const preview = live
+    ? text || 'Thinking…'
+    : oneLine(text.split('\n')[0] ?? '') || 'Thought';
   return (
-    <li className={`sub-thought${open ? ' is-open' : ''}`}>
+    <li
+      className={`sub-thought${open ? ' is-open' : ''}${live ? ' is-live' : ''}`}>
       <div
         className="sub-call-row sub-thought-row sub-call-row-openable"
         role="button"
@@ -254,7 +303,15 @@ function ThinkingRow({
           }
         }}>
         <span className="sub-call-state" aria-hidden>
-          <LuBrain />
+          {live ? (
+            <LoadingPulse
+              variant="pulse"
+              size="sm"
+              className="sub-call-pulse"
+            />
+          ) : (
+            <LuBrain />
+          )}
         </span>
         <span className="sub-call-name">
           {entry.turn > 0 ? `Turn ${entry.turn}` : 'Thinking'}

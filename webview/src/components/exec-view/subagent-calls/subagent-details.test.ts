@@ -9,6 +9,8 @@ import {
   subagentMetaLine,
   subagentPrompt,
   subagentStatusOf,
+  subagentTailLine,
+  subagentTokensText,
 } from './subagent-details';
 
 describe('readSubagentDetails', () => {
@@ -69,6 +71,167 @@ describe('readSubagentDetails', () => {
       readSubagentDetails({ displayName: 'Explore', role: 'explore' })
         ?.generated,
     ).toBeUndefined();
+  });
+
+  it('reads the response in flight', () => {
+    const view = readSubagentDetails({
+      status: 'running',
+      displayName: 'Explore',
+      role: 'explore',
+      stream: {
+        turn: 3,
+        ms: 4_200,
+        decodeMs: 2_600,
+        chars: 980,
+        outputTokens: 210,
+        estimated: true,
+        channel: 'toolCall',
+        tool: 'bash',
+        tail: '…"command": "grep -rn',
+      },
+    });
+    expect(view?.stream).toEqual({
+      turn: 3,
+      ms: 4_200,
+      decodeMs: 2_600,
+      chars: 980,
+      outputTokens: 210,
+      estimated: true,
+      channel: 'toolCall',
+      tool: 'bash',
+      tail: '…"command": "grep -rn',
+    });
+  });
+
+  it('refuses a stream it cannot read the clock or the count of', () => {
+    const base = {
+      displayName: 'Explore',
+      role: 'explore',
+      stream: {
+        turn: 1,
+        ms: 2_000,
+        chars: 100,
+        outputTokens: 25,
+        estimated: false,
+      },
+    };
+    expect(readSubagentDetails(base)?.stream).toMatchObject({ turn: 1 });
+    // No clock, no count, no classification of the count: each is a half the card would have to invent.
+    expect(
+      readSubagentDetails({
+        ...base,
+        stream: { ...base.stream, ms: undefined },
+      })?.stream,
+    ).toBeUndefined();
+    expect(
+      readSubagentDetails({
+        ...base,
+        stream: { ...base.stream, outputTokens: '25' },
+      })?.stream,
+    ).toBeUndefined();
+    expect(
+      readSubagentDetails({
+        ...base,
+        stream: { ...base.stream, estimated: undefined },
+      })?.stream,
+    ).toBeUndefined();
+    // A count that is neither the provider's nor marked as an estimate is not one the card may print
+    // with (or without) a `~`.
+    expect(
+      readSubagentDetails({
+        ...base,
+        stream: { ...base.stream, estimated: 'yes' },
+      })?.stream,
+    ).toBeUndefined();
+    // Absent is normal: between responses, and always on a settled card.
+    expect(
+      readSubagentDetails({ displayName: 'Explore', role: 'explore' })?.stream,
+    ).toBeUndefined();
+  });
+
+  it('degrades a stream field it does not know to absent, not to a guess', () => {
+    const view = readSubagentDetails({
+      report: 'ok',
+      stream: {
+        turn: 2,
+        ms: 3_000,
+        chars: 40,
+        outputTokens: 10,
+        estimated: false,
+        channel: 'singing',
+        tail: '   ',
+      },
+    });
+    // The rate halves survive; the channel the card would route the tail by does not, and an
+    // all-blank tail is no text to print.
+    expect(view?.stream).toEqual({
+      turn: 2,
+      ms: 3_000,
+      chars: 40,
+      outputTokens: 10,
+      estimated: false,
+    });
+  });
+
+  it('reads the running bill, and refuses half of it', () => {
+    const view = readSubagentDetails({
+      status: 'running',
+      displayName: 'Explore',
+      role: 'explore',
+      usage: {
+        input: 1_000,
+        output: 200,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 1_200,
+      },
+    });
+    expect(view?.usage).toEqual({
+      input: 1_000,
+      output: 200,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 1_200,
+    });
+    // A `Usage` missing one of the halves the bill is stated in is not a bill.
+    expect(
+      readSubagentDetails({
+        report: 'ok',
+        usage: { input: 1, output: 2, cacheRead: 0 },
+      })?.usage,
+    ).toBeUndefined();
+    // `cost` is kept only when it is complete.
+    const costly = readSubagentDetails({
+      report: 'ok',
+      usage: {
+        input: 1,
+        output: 2,
+        cacheRead: 3,
+        cacheWrite: 4,
+        totalTokens: 10,
+        cost: {
+          input: 0.1,
+          output: 0.2,
+          cacheRead: 0,
+          cacheWrite: 0,
+          total: 0.3,
+        },
+      },
+    });
+    expect(costly?.usage?.cost?.total).toBe(0.3);
+    const halfCost = readSubagentDetails({
+      report: 'ok',
+      usage: {
+        input: 1,
+        output: 2,
+        cacheRead: 3,
+        cacheWrite: 4,
+        totalTokens: 10,
+        cost: { total: 0.3 },
+      },
+    });
+    expect(halfCost?.usage?.cost).toBeUndefined();
+    expect(halfCost?.usage?.totalTokens).toBe(10);
   });
 
   it('reads the settled payload, including the report', () => {
@@ -141,6 +304,56 @@ describe('readSubagentDetails', () => {
       turns: undefined,
       tokens: undefined,
     });
+  });
+});
+
+describe('subagentTokensText', () => {
+  it("prefers the runtime's own pre-formatted string", () => {
+    expect(
+      subagentTokensText({
+        tokens: '4.2k token',
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 9_999,
+        },
+      }),
+    ).toBe('4.2k token');
+  });
+
+  it('states the running bill from usage when the string is missing', () => {
+    // Same sentence as the producer's `formatTokens`, so one figure cannot be printed two ways.
+    const usage = (totalTokens: number) => ({
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens,
+    });
+    expect(subagentTokensText({ usage: usage(666) })).toBe('666 token');
+    expect(subagentTokensText({ usage: usage(1_234) })).toBe('1.2k token');
+    expect(subagentTokensText({ usage: usage(5_400_000) })).toBe('5.4M token');
+    // Nothing reported is nothing shown — never `0 token`.
+    expect(subagentTokensText({})).toBe('');
+    expect(subagentTokensText({ usage: usage(0) })).toBe('');
+  });
+});
+
+describe('subagentTailLine', () => {
+  it('collapses the tail to one line', () => {
+    expect(subagentTailLine('so the bug\n  is in the reducer')).toBe(
+      'so the bug is in the reducer',
+    );
+  });
+
+  it('clips from the front, because the newest characters are the point', () => {
+    const tail = `${'old '.repeat(60)}newest`;
+    const line = subagentTailLine(tail, 40);
+    expect(line.startsWith('…')).toBe(true);
+    expect(line.endsWith('newest')).toBe(true);
+    expect(line.length).toBe(41); // ellipsis + the last 40 characters
   });
 });
 

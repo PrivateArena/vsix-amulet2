@@ -444,7 +444,7 @@ not. Read this before adding anything to that card:
   of a long run wants to know. `writing` is the weaker "a message is streaming with no call in it yet". The footer is
   `--amulet-fg-muted`, **not** `--amulet-fg-faint`: it is the card's own outcome statement and the faint tier sank into
   the card background on a dark theme.
-- **`details.generated` is the only speed a subagent card may show, and it is the model's own.** pi-subagent sums
+- **`details.generated` is the measured speed a subagent card shows, and it is the model's own.** pi-subagent sums
   `usage.output` and the per-response `durationMs` (pi stamps request start → response end) of every child response that
   reported **both** halves, so the ratio leaves out the tools the child waited on. `details.tokens` is the whole bill — a
   prompt re-sent every turn is most of it — and `elapsedMs` is wall clock, so dividing either by the other gives a number
@@ -454,6 +454,29 @@ not. Read this before adding anything to that card:
   unchanged counter is idempotent, and an effect would never run in the card's server render. An older runtime that
   reports no field shows no rate — never `0 t/s`. Verification: `subagent-rate.test.ts`, `subagent-calls.test.tsx`, and a
   live child's `tool_execution_update` carrying `details.generated: { outputTokens, ms }`.
+- **The card is now allowed to know the response in flight.** `details.stream` (mirror: `SubagentStream` in
+  `shared/protocol.ts`; producer `pi-subagent/streaming.ts`) is the response streaming _right now_: `ms` from the request
+  start, `decodeMs` from the first token, the characters and tokens so far, `estimated` (the provider had named no count,
+  so the number is a ±2× character estimate), the `channel` that last produced output (`thinking` | `text` |
+  `toolCall`), the `tool` while a call is being typed, and the newest `tail`. It is **absent between responses and
+  always absent on a settled card**, arrives at most once per second, and a 2 s keep-alive may re-send the last
+  snapshot — so a sample can be up to 2 s stale, which is one more reason the reader divides `decodeMs` and never an
+  arrival interval. Four rules the reader holds:
+  - the live figure is `outputTokens / decodeMs` (the runtime's decode window, prefill excluded), shown only while the
+    card runs and with a leading `~` when `estimated`; below the producer's own floors (1 s, 10 tokens —
+    `pi-subagent/card/details.ts::formatRate`) it stays silent and the windowed maths over `generated` answers, which is
+    what makes a child's FIRST response show a rate ~1 s into it instead of after two responses finished;
+  - `stream.outputTokens` is **never** folded into the `generated` series: the estimate can land above the provider's
+    later measured count, which would step the series backwards and wipe the meter's history;
+  - two `stream` samples are **never** differentiated across a response boundary: the counters reset per response and
+    `turn` is a hint, not an identifier — `liveDecodeRate` is stateless so this cannot happen by accident;
+  - the `tail` goes where its `channel` says — the live entry of the Thinking section (numbered with the stream's own
+    `turn`, marked `is-live`, a pulse for a glyph), a `calling <tool>: …` line (`writing a call: …` when no name has
+    arrived — the card invents none), or the running report's preview — and **never** interleaved into the nested-call
+    list, which is anchored by call ids a thought or a sentence does not have.
+    `details.usage` is the bill over the **finished** responses from the first one on, so a running card shows a growing
+    cost; `subagentTokensText` prints `details.tokens` when the runtime pre-formatted it and the same sentence computed
+    from `usage` when it did not.
 - **The transcript control is addressed by tool call id, never by a path.** pi-subagent writes two files per run —
   the child transcript (`<parent sessionDir>/subagent/<stamp>_<id>.jsonl`, whole thinking included) and its harness log
   (`<tmp>/pi-subagent/…jsonl`) — and names both in `details`. The host records them in `src/webview/subagent-logs.ts`
@@ -589,9 +612,20 @@ which is the whole reason Amulet's number used to read lower than a provider's d
   estimate can move the readout but cannot outrun what the runtime actually reported. Measured end to end on the local
   provider: the model wrote at 63–70 t/s, the raw pair said 7.1–66 depending on the prompt, the old uncalibrated window
   said 38–52, the meter says 41–55 and anchors the next call at the measured figure.
-- **A child has no stream to sample,** so pi-subagent ships the summed pair instead (`details.generated`) and the card
-  divides it — see "What a subagent card is allowed to know". The two shapes are one type
-  (`GeneratedTokens` in `shared/protocol.ts`) with two documented scopes: per response on a message, per run on a card.
+- **A child's deltas never reach the pipe to sample,** so pi-subagent ships the summed pair instead
+  (`details.generated`) and, since the response in flight, its live sibling (`details.stream`): while a child writes,
+  the card's figure is `stream.outputTokens / stream.decodeMs` — the runtime's own decode window, prefill excluded, with
+  a leading `~` when `estimated` — and between responses it falls back to the windowed maths over `generated`. See
+  "What a subagent card is allowed to know". The two measured shapes are one type (`GeneratedTokens` in
+  `shared/protocol.ts`) with two documented scopes: per response on a message, per run on a card; `SubagentStream` is
+  the third, in-flight one, and it is never mixed into the cumulative series.
+- **The "Working" bar does not go silent for a child.** While no assistant message is streaming and exactly **one**
+  `subagent` call runs, the bar shows that child's figure: `use-token-rates.ts` reads the running tool's payload
+  through `resolveSubagentCard` + `measureSubagentRate` — the card's own maths, no second measurement, no change to
+  `turn-meter.ts`. A turn whose only worker is a child used to print no rate at all for the whole run, which reads as
+  a hang. Two children at once ⇒ no figure, because the bar carries no label to say which one it means.
+  Verification: `use-token-rates.test.ts` (the selector), `subagent-rate.test.ts` (the live window and the fold
+  order).
 - Verification: `token-rate.test.ts` (calibration, prefill subtraction, the refused halves), `turn-meter.test.ts` (fold
   once, fold only what it watched, weighting, the clamp), `store.test.ts` (the pair off the wire and off a reload), and
   the scratch harness `tmp/rate-check.ts` (gitignored; bundle it with esbuild and it drives the real meter against a

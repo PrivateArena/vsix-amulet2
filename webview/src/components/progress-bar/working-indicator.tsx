@@ -19,7 +19,7 @@ function formatDuration(totalSeconds: number): string {
 export function ProgressBar() {
   const [elapsed, setElapsed] = useState(0);
   const startRef = useRef(Date.now());
-  const { decode, prefill } = useTokenRates();
+  const { decode, prefill, estimated } = useTokenRates();
 
   useEffect(() => {
     startRef.current = Date.now();
@@ -41,8 +41,14 @@ export function ProgressBar() {
             <>
               <span
                 className="progress-rate"
-                title="Output tokens per second — what the model wrote, over the time the runtime says it spent writing it (its own clock, prompt processing excluded)">
-                {`D:${formatTokensPerSecond(decode)} t/s`}
+                title={
+                  // `estimated` is set only by the subagent fallback (see `use-token-rates.ts`), and it
+                  // means the token count being divided is the character estimate — ±2×, so it prints a `~`.
+                  estimated
+                    ? 'Output tokens per second of the subagent this turn is waiting on — estimated from its streamed characters (±2×), over the time the runtime says it has been writing (its own clock, prompt processing excluded)'
+                    : 'Output tokens per second — what the model wrote, over the time the runtime says it spent writing it (its own clock, prompt processing excluded). While a lone subagent runs and nothing of the parent’s is streaming, this is that child’s measured figure'
+                }>
+                {`${estimated ? 'D:~' : 'D:'}${formatTokensPerSecond(decode)} t/s`}
               </span>
               {prefill != null && <span className="progress-rate-sep">|</span>}
             </>

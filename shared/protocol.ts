@@ -137,6 +137,43 @@ export interface GeneratedTokens {
   ms: number;
 }
 
+/**
+ * The response a subagent's child is streaming **right now** — the live sibling of
+ * {@link GeneratedTokens}, part-counted and part-estimated rather than measured.
+ *
+ * A mirror of `pi-subagent/streaming.ts::StreamProgress` (the two repos share field names, never a module —
+ * see AGENTS.md "What a subagent card is allowed to know"). It rides `tool_execution_update.partialResult.details`
+ * beside `generated`, is **absent between responses and always absent on a settled card** (a finished run has
+ * nothing in flight), and arrives at most once per second while a 2 s keep-alive may re-send the last snapshot —
+ * so a sample can be up to 2 s stale, which is exactly why a rate built from it divides {@link decodeMs} (the
+ * runtime's own clock) and never an arrival interval. The rest of `details` documents itself there: `usage` is
+ * the child's bill over the responses it has FINISHED (the same {@link Usage} the settled card reports), so a
+ * running card can show a growing cost.
+ */
+export interface SubagentStream {
+  /** The child's turn this response belongs to — the same numbering `details.reasoning` prints. */
+  turn: number;
+  /** Request start → now, INCLUDING the prefill. */
+  ms: number;
+  /**
+   * First output token → now, so a decode rate can leave the prefill out. Absent while nothing has arrived:
+   * "still prefilling" is not "writing at 0 t/s".
+   */
+  decodeMs?: number;
+  /** Output characters in this response (thinking and call arguments included). */
+  chars: number;
+  /** The provider's count when it named one, else the character estimate — {@link estimated} says which. */
+  outputTokens: number;
+  /** True when {@link outputTokens} is NOT the provider's own count. The estimate is ±2×, so print a `~`. */
+  estimated: boolean;
+  /** The channel that last produced output; absent before the first delta of the response. */
+  channel?: 'thinking' | 'text' | 'toolCall';
+  /** Only while `channel === 'toolCall'`: the tool whose call arguments are being streamed. */
+  tool?: string;
+  /** The newest ≤ 400 characters on that channel (ellipsis-prefixed when clipped). */
+  tail?: string;
+}
+
 export interface Attachment {
   /** Unique id for the webview to track this attachment. */
   id: string;

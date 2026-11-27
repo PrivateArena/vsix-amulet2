@@ -167,6 +167,206 @@ describe('subagent card body', () => {
     expect(tooShort).not.toContain('t/s');
   });
 
+  it('shows a rate from the response that is still streaming', () => {
+    // One response, still in flight, two seconds past its first token: the footer answers now
+    // instead of waiting for finished responses — and the prefill is out of the denominator.
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        title: 'Explore',
+        turns: 1,
+        elapsedMs: 9_000,
+        stream: {
+          turn: 1,
+          ms: 3_000,
+          decodeMs: 2_000,
+          chars: 240,
+          outputTokens: 60,
+          estimated: false,
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).toContain('Explore · 1 turns · 9.0s · 30 t/s');
+  });
+
+  it('marks a live rate with a tilde when the count is the character estimate', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        title: 'Explore',
+        stream: {
+          turn: 1,
+          ms: 3_000,
+          decodeMs: 2_000,
+          chars: 240,
+          outputTokens: 60,
+          estimated: true,
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).toContain('~30 t/s');
+  });
+
+  it('prints the thinking tail as the live entry of the Thinking section', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        phase: 'thinking',
+        reasoning: [{ turn: 1, text: 'First, look at the tree.' }],
+        stream: {
+          turn: 2,
+          ms: 5_000,
+          decodeMs: 3_000,
+          chars: 300,
+          outputTokens: 70,
+          estimated: true,
+          channel: 'thinking',
+          tail: '…so the bug is in the reducer',
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    // The settled trail keeps its row, and the response in flight is the live one beside it —
+    // never a row among the calls, which are anchored by ids a thought does not have.
+    expect(html).toContain('Turn 1');
+    expect(html).toContain('Turn 2');
+    expect(html).toContain('so the bug is in the reducer');
+    expect(html).toContain('is-live');
+  });
+
+  it('prints the call being typed as a live line, with the tool it names', () => {
+    const withTool = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        phase: 'calling',
+        stream: {
+          turn: 4,
+          ms: 6_000,
+          decodeMs: 4_000,
+          chars: 90,
+          outputTokens: 20,
+          estimated: true,
+          channel: 'toolCall',
+          tool: 'bash',
+          tail: '{"command": "grep -rn',
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(withTool).toContain('calling bash:');
+    expect(withTool).toContain('grep -rn');
+    expect(withTool).toContain('sub-call-live');
+    // No name reported: the card says what it can and invents no tool.
+    const noTool = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        stream: {
+          turn: 4,
+          ms: 6_000,
+          decodeMs: 4_000,
+          chars: 90,
+          outputTokens: 20,
+          estimated: true,
+          channel: 'toolCall',
+          tail: '{"pat',
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(noTool).toContain('writing a call:');
+    expect(noTool).not.toContain('calling undefined');
+  });
+
+  it('previews the running report from the text channel', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        phase: 'finalReport',
+        stream: {
+          turn: 9,
+          ms: 8_000,
+          decodeMs: 7_000,
+          chars: 600,
+          outputTokens: 150,
+          estimated: false,
+          channel: 'text',
+          tail: 'The build is green; two files changed.',
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).toContain('sub-report-preview');
+    expect(html).toContain('The build is green; two files changed.');
+  });
+
+  it('keeps a settled card off the stream, even one that arrived stale', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'done',
+      details: {
+        status: 'completed',
+        exit: 'done',
+        stream: {
+          turn: 2,
+          ms: 5_000,
+          decodeMs: 3_000,
+          chars: 300,
+          outputTokens: 70,
+          estimated: false,
+          channel: 'thinking',
+          tail: 'still writing',
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).not.toContain('is-live');
+    expect(html).not.toContain('still writing');
+  });
+
+  it('shows a growing bill from details.usage while the child runs', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        title: 'Explore',
+        turns: 2,
+        elapsedMs: 30_000,
+        usage: {
+          input: 1_000,
+          output: 200,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 1_200,
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).toContain('1.2k token');
+  });
+
   it('shows what the child thought, newest first on screen', () => {
     const html = body({
       toolCallId: 'P',

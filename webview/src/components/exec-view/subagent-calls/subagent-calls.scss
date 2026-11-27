@@ -176,6 +176,20 @@
   font-style: italic;
 }
 
+/* The line the child is writing this second: the call it is typing (`calling bash: {"comma…`), or the
+   report sentence arriving before it settles. One line, newest characters first — the card clipped the
+   tail from the FRONT in JS (`subagentTailLine`), so what the CSS ellipsis may hide here is only the
+   part the JS clip already decided was old. */
+.sub-call-live,
+.sub-report-preview {
+  padding: 4px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--amulet-fg-muted);
+  font-style: italic;
+}
+
 .sub-call-note {
   padding: 2px 12px;
   color: var(--amulet-warning);
@@ -243,6 +257,12 @@
   font-family: inherit;
   font-style: italic;
   white-space: pre-wrap;
+}
+
+/* The thought still being thought: the stream tail of the response in flight. It reads like the
+   settled rows, but in the muted tier — it is the one line on this card that will still change. */
+.sub-thought.is-live .sub-thought-preview {
+  color: var(--amulet-fg-muted);
 }
 
 .sub-agent-report-label {

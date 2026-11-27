@@ -8,6 +8,11 @@
  */
 import { asRecord, formatDuration, oneLine } from '../tool-display';
 import { redactText } from '../../../stores/privacy-store';
+import type { SubagentStream, Usage } from '../../../../../shared/protocol';
+
+// The wire mirror of the producer's `StreamProgress` lives in `shared/protocol.ts` (protocol first, per
+// repo convention); it is re-exported here so the reader, the rate maths and the tests name one type.
+export type { SubagentStream, Usage } from '../../../../../shared/protocol';
 
 /** Card header text while the child runs; the role name goes in the meta line. */
 export const SUBAGENT_TITLE = 'Launch Subagent';
@@ -66,6 +71,18 @@ export interface SubagentDetailsView {
   toolCalls?: number;
   /** The run's production counters. Absent on a runtime that predates them, which means no speed to show. */
   generated?: SubagentGenerated;
+  /**
+   * The response that is streaming *right now* — the live sibling of {@link generated}, part-estimated and
+   * saying so (the mirror and every field are documented in `shared/protocol.ts`). Absent between responses,
+   * and always absent on a settled card: a finished run has nothing in flight.
+   */
+  stream?: SubagentStream;
+  /**
+   * The child's bill, summed over the responses it has FINISHED — reported from the first one on, so a
+   * running card can show a growing cost. `tokens` is the same figure pre-formatted; {@link subagentTokensText}
+   * reads both. Absent until the first response ends.
+   */
+  usage?: Usage;
   /** Name of the tool the child is calling right now, for the live line. */
   activity?: string;
   elapsedMs?: number;
@@ -121,6 +138,97 @@ function generatedOf(value: unknown): SubagentGenerated | undefined {
   const ms = num(raw.ms);
   if (outputTokens == null || ms == null) return undefined;
   return { outputTokens: Math.max(0, outputTokens), ms: Math.max(0, ms) };
+}
+
+/**
+ * The response in flight, narrowed. The clock and the token count are what the live rate divides, and
+ * `estimated` is what says whether that count is the provider's or the character estimate's — a payload that
+ * does not classify its own number is not one the card may print, so a missing or non-boolean `estimated`,
+ * like a missing clock or count, reads as "no stream" rather than as a half-invented sample. The soft fields
+ * (`decodeMs`, `channel`, `tool`, `tail`) degrade to absent on their own: an unknown channel is a card that
+ * prints nothing, not a card that guesses where the tail belongs.
+ */
+function streamOf(value: unknown): SubagentStream | undefined {
+  const raw = asRecord(value);
+  const turn = num(raw.turn);
+  const ms = num(raw.ms);
+  const chars = num(raw.chars);
+  const outputTokens = num(raw.outputTokens);
+  const estimated = bool(raw.estimated);
+  if (
+    turn == null ||
+    ms == null ||
+    chars == null ||
+    outputTokens == null ||
+    estimated === undefined
+  ) {
+    return undefined;
+  }
+  const decodeMs = num(raw.decodeMs);
+  const channel = raw.channel;
+  return {
+    turn: Math.max(0, turn),
+    ms: Math.max(0, ms),
+    ...(decodeMs != null ? { decodeMs: Math.max(0, decodeMs) } : {}),
+    chars: Math.max(0, chars),
+    outputTokens: Math.max(0, outputTokens),
+    estimated,
+    ...(channel === 'thinking' || channel === 'text' || channel === 'toolCall'
+      ? { channel }
+      : {}),
+    ...(str(raw.tool) ? { tool: str(raw.tool) } : {}),
+    ...(str(raw.tail) ? { tail: str(raw.tail) } : {}),
+  };
+}
+
+/**
+ * The child's running bill, narrowed. The five token fields all have to be numbers — a half-shaped `Usage`
+ * is not a bill, and the footer says nothing rather than a wrong total. `cost` is kept only when it is
+ * complete, for the same reason.
+ */
+function usageOf(value: unknown): Usage | undefined {
+  const raw = asRecord(value);
+  const input = num(raw.input);
+  const output = num(raw.output);
+  const cacheRead = num(raw.cacheRead);
+  const cacheWrite = num(raw.cacheWrite);
+  const totalTokens = num(raw.totalTokens);
+  if (
+    input == null ||
+    output == null ||
+    cacheRead == null ||
+    cacheWrite == null ||
+    totalTokens == null
+  ) {
+    return undefined;
+  }
+  const usage: Usage = {
+    input: Math.max(0, input),
+    output: Math.max(0, output),
+    cacheRead: Math.max(0, cacheRead),
+    cacheWrite: Math.max(0, cacheWrite),
+    totalTokens: Math.max(0, totalTokens),
+  };
+  const reasoning = num(raw.reasoning);
+  if (reasoning != null) usage.reasoning = Math.max(0, reasoning);
+  const cost = asRecord(raw.cost);
+  const costParts = [
+    num(cost.input),
+    num(cost.output),
+    num(cost.cacheRead),
+    num(cost.cacheWrite),
+    num(cost.total),
+  ];
+  if (costParts.every((part) => part != null)) {
+    usage.cost = {
+      input: costParts[0] as number,
+      output: costParts[1] as number,
+      cacheRead: costParts[2] as number,
+      cacheWrite: costParts[3] as number,
+      total: costParts[4] as number,
+    };
+  }
+  return usage;
 }
 
 /** An unknown string is not a phase: a card must not invent a state the runtime never reported. */
@@ -183,6 +291,8 @@ export function readSubagentDetails(
     turns: num(raw.turns),
     toolCalls: num(raw.toolCalls),
     generated: generatedOf(raw.generated),
+    stream: streamOf(raw.stream),
+    usage: usageOf(raw.usage),
     activity: str(raw.activity),
     phase: phaseOf(raw.phase),
     elapsedMs: num(raw.elapsedMs),
@@ -240,6 +350,33 @@ export function resolveSubagentCard(
 }
 
 /**
+ * The bill the footer prints: the runtime's own pre-formatted string when it sent one, else the same
+ * sentence computed from `details.usage` — which is how a running card grows while the child pays.
+ * Mirrors `pi-subagent/card/details.ts::formatTokens`, so the two cards cannot print one figure two ways.
+ */
+export function subagentTokensText(details: SubagentDetailsView): string {
+  if (details.tokens) return details.tokens;
+  const total = details.usage?.totalTokens;
+  if (total == null || total <= 0) return '';
+  if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(1)}M token`;
+  if (total >= 1000) return `${(total / 1000).toFixed(1)}k token`;
+  return `${total} token`;
+}
+
+/**
+ * A stream tail as the card can print it: one line with the whitespace collapsed, clipped from the
+ * **front** when it is still too wide — on a live line the newest characters are the point, and a plain
+ * end-clip (or a CSS ellipsis over the whole tail) would hide exactly those.
+ */
+export function subagentTailLine(text: string, maxChars = 200): string {
+  const line = oneLine(text);
+  if (!line) return '';
+  return line.length <= maxChars
+    ? line
+    : `…${line.slice(line.length - maxChars)}`;
+}
+
+/**
  * The quiet half of the card footer: role, counters, speed, cost, model. The loud half — what the run is doing or
  * how it ended — is {@link subagentStatusOf}, which is why the exit and the current tool are not repeated here.
  *
@@ -267,7 +404,8 @@ export function subagentMetaLine(
     if (details.toolCalls != null) parts.push(`${details.toolCalls} tool uses`);
   }
   if (rateText) parts.push(rateText);
-  if (details.tokens) parts.push(details.tokens);
+  const tokens = subagentTokensText(details);
+  if (tokens) parts.push(tokens);
   if (details.model) parts.push(details.model);
   return redactText(parts.join(' · '));
 }
