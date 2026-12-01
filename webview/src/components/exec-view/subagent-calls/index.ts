@@ -6,12 +6,13 @@ export {
   isSubagentTool,
   readSubagentDetails,
   resolveSubagentCard,
-  subagentHasLog,
+  subagentArtifacts,
   subagentMetaLine,
   subagentPrompt,
   subagentStatusOf,
 } from './subagent-details';
 export type {
+  SubagentArtifactKind,
   SubagentDetailsView,
   SubagentPhase,
   SubagentReasoningTurn,

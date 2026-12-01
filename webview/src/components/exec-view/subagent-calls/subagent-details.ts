@@ -8,11 +8,19 @@
  */
 import { asRecord, formatDuration, oneLine } from '../tool-display';
 import { redactText } from '../../../stores/privacy-store';
-import type { SubagentStream, Usage } from '../../../../../shared/protocol';
+import type {
+  SubagentArtifactKind,
+  SubagentStream,
+  Usage,
+} from '../../../../../shared/protocol';
 
 // The wire mirror of the producer's `StreamProgress` lives in `shared/protocol.ts` (protocol first, per
 // repo convention); it is re-exported here so the reader, the rate maths and the tests name one type.
-export type { SubagentStream, Usage } from '../../../../../shared/protocol';
+export type {
+  SubagentArtifactKind,
+  SubagentStream,
+  Usage,
+} from '../../../../../shared/protocol';
 
 /** Card header text while the child runs; the role name goes in the meta line. */
 export const SUBAGENT_TITLE = 'Launch Subagent';
@@ -99,6 +107,12 @@ export interface SubagentDetailsView {
   childSessionFile?: string;
   /** pi-subagent's harness log of this run (`subagent.debugLog`). */
   turnLogFile?: string;
+  /**
+   * The run's report spilled as markdown beside the child transcript (`<transcript>.report.md`), kept for the
+   * human to audit. **Settled runs only**: `progressDetails` never reports it — pi-subagent writes it in
+   * `composeResult` — so a live card shows no report link, and an older runtime that spills none shows none.
+   */
+  reportFile?: string;
   /**
    * The human's own sentence, set when a client stopped this run through the subagent stop API rather than
    * letting it report. Its presence is the fact the card needs — that *they* ended it, not that it failed.
@@ -300,6 +314,7 @@ export function readSubagentDetails(
     reasoningTruncated: reasoning?.truncated,
     childSessionFile: str(raw.childSessionFile),
     turnLogFile: str(raw.turnLogFile),
+    reportFile: str(raw.reportFile),
     stoppedBy: str(raw.stoppedBy),
   };
 }
@@ -480,12 +495,20 @@ function callingText(activity: string | undefined): string {
 }
 
 /**
- * Whether this run left a file the card can offer to open. The path itself never travels to the webview's
- * click — the host keeps its own record and resolves the call id against it — so all the card can know is
- * that the runtime named one.
+ * Which of the three files a run may be opened on, in the order the footer shows them — and only those the
+ * runtime actually named. The card offers a link per entry and nothing else: a path it was not told about is
+ * a link that would fail, and the whole point of the reader is that it never invents a state
+ * (AGENTS.md, "What a subagent card is allowed to know"). The click carries the kind, never the path, and the
+ * host resolves that pair against the paths it recorded itself.
  */
-export function subagentHasLog(details: SubagentDetailsView): boolean {
-  return !!(details.childSessionFile || details.turnLogFile);
+export function subagentArtifacts(
+  details: SubagentDetailsView,
+): SubagentArtifactKind[] {
+  const kinds: SubagentArtifactKind[] = [];
+  if (details.childSessionFile) kinds.push('transcript');
+  if (details.turnLogFile) kinds.push('runLog');
+  if (details.reportFile) kinds.push('report');
+  return kinds;
 }
 
 /**

@@ -174,6 +174,14 @@ export interface SubagentStream {
   tail?: string;
 }
 
+/**
+ * Which file of a subagent run a control is asking for. The three artifacts pi-subagent may name in
+ * `details`, and the only three a card may offer: the child's own transcript, its harness run log
+ * (`subagent.debugLog`), and the report spilled beside the transcript (`<transcript>.report.md`, settled runs
+ * only). A card never asks for a file by name — the host maps this back to the path it recorded itself.
+ */
+export type SubagentArtifactKind = 'transcript' | 'runLog' | 'report';
+
 export interface Attachment {
   /** Unique id for the webview to track this attachment. */
   id: string;
@@ -1030,14 +1038,20 @@ export type WebviewMessage =
   /** Open the file behind a tool image in the VS Code viewer (full size). */
   | { type: 'openToolImage'; toolCallId: string; path: string }
   /**
-   * Open the transcript a subagent run wrote, in the workbench's own editor.
+   * Open one artifact a subagent run wrote — its transcript, its harness run log, or its spilled report —
+   * in the workbench's own editor.
    *
-   * Addressed by the **parent `subagent` tool call id**, never by a path: the file belongs to the child
-   * process, so the host is the only party that may name it, and it resolves the id against the paths it
-   * read off the wire itself ({@link ChatBridge.subagentLogs}). A path from this surface would be a request
-   * to open whatever a webview asks for — the same rule `prompt-resource.ts` applies to template files.
+   * Addressed by the **parent `subagent` tool call id plus which artifact**, never by a path: the files
+   * belong to the child process, so the host is the only party that may name them, and it resolves the pair
+   * against the paths it read off the wire itself ({@link ChatBridge.subagentLogs}). A path from this surface
+   * would be a request to open whatever a webview asks for — the same rule `prompt-resource.ts` applies to
+   * template files.
    */
-  | { type: 'openSubagentLog'; toolCallId: string }
+  | {
+      type: 'openSubagentArtifact';
+      toolCallId: string;
+      kind: SubagentArtifactKind;
+    }
   /**
    * Proof that this webview actually painted a forwarded dialog. The host cannot tell by itself:
    * `WebviewView.visible`/`WebviewPanel.visible` start out `false` and are only pushed by

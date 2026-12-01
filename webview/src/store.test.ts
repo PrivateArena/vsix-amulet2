@@ -1182,6 +1182,9 @@ describe('reducer — nested (subagent) tool calls', () => {
             exit: 'done',
             report: 'Two files.',
             childSessionFile: '/home/u/.pi/sessions/--p--/subagent/a.jsonl',
+            // The spilled report is the settled payload's own field: the store must keep it or the footer
+            // link cannot appear on a card that settled before the window opened.
+            reportFile: '/home/u/.pi/sessions/--p--/subagent/a.report.md',
             reasoning: {
               turns: [
                 { turn: 1, text: 'Start with the tree.' },
@@ -1195,6 +1198,7 @@ describe('reducer — nested (subagent) tool calls', () => {
       }),
     );
     expect(s.tools[PARENT].details).toMatchObject({
+      reportFile: '/home/u/.pi/sessions/--p--/subagent/a.report.md',
       reasoning: {
         turns: [
           { turn: 1, text: 'Start with the tree.' },

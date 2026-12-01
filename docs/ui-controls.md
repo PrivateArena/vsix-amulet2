@@ -81,7 +81,9 @@ Sticky approval alerts · Click to focus · Auto compact · Export chat · Chang
 | Card context trigger               | `.exec-ctx-trigger`                                                                                          | `exec-view/tool-call-view.tsx`                       |
 | Copy on a card                     | `.ctl-card-copy`                                                                                             | `exec-view/tool-call-view.tsx`                       |
 | Copy one nested call               | `.ctl-row-copy`                                                                                              | `exec-view/subagent-calls/subagent-calls.tsx`        |
-| Open a subagent transcript         | `.ctl-subagent-log`                                                                                          | same                                                 |
+| Open a subagent transcript         | `.ctl-subagent-artifact` (`transcript`)                                                                      | same                                                 |
+| Open a subagent run log            | `.ctl-subagent-artifact` (`run log`)                                                                         | same                                                 |
+| Open a subagent report             | `.ctl-subagent-artifact` (`report`)                                                                          | same                                                 |
 | Stop this command                  | `.ctl-stop-command`                                                                                          | `exec-view/stop-actions/stop-actions.tsx`            |
 | Stop this command with reason…     | `.ctl-stop-with-reason`                                                                                      | same                                                 |
 | Abort this turn                    | `.ctl-abort-turn`                                                                                            | same                                                 |

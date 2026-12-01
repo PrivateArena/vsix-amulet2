@@ -5,7 +5,7 @@ import {
   isSubagentTool,
   readSubagentDetails,
   resolveSubagentCard,
-  subagentHasLog,
+  subagentArtifacts,
   subagentMetaLine,
   subagentPrompt,
   subagentStatusOf,
@@ -244,12 +244,15 @@ describe('readSubagentDetails', () => {
       toolCalls: 6,
       childSessionId: '01a175a1',
       childSessionFile: '/tmp/child.jsonl',
+      reportFile: '/tmp/child.report.md',
     });
     expect(view).toMatchObject({
       exit: 'done',
       report: 'Two files.',
       tokens: '4.2k token',
       childSessionFile: '/tmp/child.jsonl',
+      // The whitelist keeps the spilled report's path, or the footer could never link to it.
+      reportFile: '/tmp/child.report.md',
     });
   });
 
@@ -517,12 +520,52 @@ describe('subagentStatusOf', () => {
   });
 });
 
-describe('subagentHasLog', () => {
-  it('is true when either file was reported', () => {
-    expect(subagentHasLog({ childSessionFile: '/tmp/a.jsonl' })).toBe(true);
-    expect(subagentHasLog({ turnLogFile: '/tmp/b.jsonl' })).toBe(true);
-    // An older runtime reports neither until the run settles, so the control simply is not there.
-    expect(subagentHasLog({})).toBe(false);
+describe('subagentArtifacts', () => {
+  it('names only the files this run reported, in footer order', () => {
+    expect(subagentArtifacts({ childSessionFile: '/tmp/a.jsonl' })).toEqual([
+      'transcript',
+    ]);
+    expect(subagentArtifacts({ turnLogFile: '/tmp/b.jsonl' })).toEqual([
+      'runLog',
+    ]);
+    expect(subagentArtifacts({ reportFile: '/tmp/a.report.md' })).toEqual([
+      'report',
+    ]);
+    expect(
+      subagentArtifacts({
+        childSessionFile: '/tmp/a.jsonl',
+        turnLogFile: '/tmp/b.jsonl',
+        reportFile: '/tmp/a.report.md',
+      }),
+    ).toEqual(['transcript', 'runLog', 'report']);
+    // A runtime that names nothing gets no links, and the card invents none.
+    expect(subagentArtifacts({})).toEqual([]);
+  });
+
+  it('offers no report to a running card, because progressDetails reports none', () => {
+    // `reportFile` is written by pi-subagent's `composeResult`, i.e. only on the settled payload.
+    expect(
+      subagentArtifacts({
+        childSessionFile: '/tmp/a.jsonl',
+        turnLogFile: '/tmp/b.jsonl',
+      }),
+    ).not.toContain('report');
+  });
+
+  it('asks for a link per kind the payload named, and no path travels with the answer', () => {
+    const view = readSubagentDetails({
+      status: 'completed',
+      exit: 'done',
+      report: 'Two files.',
+      childSessionFile: '/tmp/a.jsonl',
+      turnLogFile: '/tmp/b.jsonl',
+      reportFile: '/tmp/a.report.md',
+    });
+    expect(view ? subagentArtifacts(view) : []).toEqual([
+      'transcript',
+      'runLog',
+      'report',
+    ]);
   });
 });
 

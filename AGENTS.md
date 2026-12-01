@@ -477,16 +477,20 @@ not. Read this before adding anything to that card:
     `details.usage` is the bill over the **finished** responses from the first one on, so a running card shows a growing
     cost; `subagentTokensText` prints `details.tokens` when the runtime pre-formatted it and the same sentence computed
     from `usage` when it did not.
-- **The transcript control is addressed by tool call id, never by a path.** pi-subagent writes two files per run —
-  the child transcript (`<parent sessionDir>/subagent/<stamp>_<id>.jsonl`, whole thinking included) and its harness log
-  (`<tmp>/pi-subagent/…jsonl`) — and names both in `details`. The host records them in `src/webview/subagent-logs.ts`
-  from the events it forwards and from every history snapshot it pushes; `openSubagentLog` resolves the id against that
-  record and re-checks the file (`isReadableLogfile`: an existing `.jsonl`) before `vscode.open`, because retention
-  (`subagent.keepTranscripts`) may have eaten it since the card was drawn. Letting the surface name the file would be a
-  request to open whatever a webview asks for — the rule `prompt-resource.ts` applies to template paths.
+- **The artifact links are addressed by tool call id (plus which artifact), never by a path.** pi-subagent writes
+  up to three files per run — the child transcript (`<parent sessionDir>/subagent/<stamp>_<id>.jsonl`, whole thinking
+  included), its harness log (`<tmp>/pi-subagent/…jsonl`, when `subagent.debugLog` is on), and the report spilled beside
+  the transcript (`<transcript>.report.md`, only once the run settles: `composeResult` writes it, `progressDetails` never
+  reports it) — and names each one it wrote in `details`. The card links exactly the ones `details` named (`subagentArtifacts`
+  in the reader), and the host records the paths in `src/webview/subagent-logs.ts` from the events it forwards and from
+  every history snapshot it pushes; `openSubagentArtifact(toolCallId, kind)` resolves that pair against the record and
+  re-checks the file (`isReadableArtifact`: an existing `.jsonl`, or `.md` for a report) before `vscode.open`, because
+  retention (`subagent.keepTranscripts`) deletes the reports along with the transcripts and may have eaten the file since
+  the card was drawn. Letting the surface name the file would be a request to open whatever a webview asks for — the rule
+  `prompt-resource.ts` applies to template paths.
 - **Every repeated control takes a class.** `.ctl-row-copy` (one per nested call, in the row's action cluster, which is a
-  _sibling_ of the `role="button"` row — see the ARIA note in `subagent-calls.tsx`) and `.ctl-subagent-log` (one per card,
-  and cards repeat). `docs/ui-controls.md` lists both.
+  _sibling_ of the `role="button"` row — see the ARIA note in `subagent-calls.tsx`) and `.ctl-subagent-artifact` (up to
+  three per card, one per artifact the run reported, and cards repeat). `docs/ui-controls.md` lists both.
 - Verification: `subagent-details.test.ts` (the payload reader, the status vocabulary), `subagent-calls.test.tsx` (what the
   card really puts on screen), `webview/src/store.test.ts` (the trail crossing the wire on both an update and a settled
   result), `src/webview/subagent-logs.test.ts` (the host's path record). On the other side, `pi-subagent/__tests__/reasoning.test.ts`

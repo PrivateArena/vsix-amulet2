@@ -20,6 +20,7 @@ import type {
   RpcEvent,
   RuntimeStatus,
   SessionStats,
+  SubagentArtifactKind,
   ThinkingLevel,
   WebviewMessage,
 } from '../../shared/protocol';
@@ -102,9 +103,9 @@ import { BridgeClient } from './bridge-client';
 import { listProjectFiles } from './project-files';
 import {
   SubagentLogIndex,
-  isReadableLogfile,
+  isReadableArtifact,
   noteSubagentEventLogs,
-  pickSubagentLog,
+  pathForKind,
 } from './subagent-logs';
 import {
   isSupportedImage,
@@ -866,8 +867,8 @@ export class ChatBridge implements vscode.Disposable {
         case 'openToolImage':
           await this.openToolImage(message.path);
           return;
-        case 'openSubagentLog':
-          await this.openSubagentLog(message.toolCallId);
+        case 'openSubagentArtifact':
+          await this.openSubagentArtifact(message.toolCallId, message.kind);
           return;
         case 'openExternal': {
           // SECURITY: the URL originates from assistant markdown output
@@ -2604,24 +2605,35 @@ export class ChatBridge implements vscode.Disposable {
   }
 
   /**
-   * Show one subagent run's own transcript in the workbench.
+   * Show one file a subagent run wrote — its transcript, its harness run log, or its spilled report — in the
+   * workbench.
    *
-   * Nothing here comes from the webview but the tool call id: the path is looked up in the host's record of
-   * what this session's `details` payloads reported, then re-checked against the disk, because a run may have
-   * been pruned (`subagent.keepTranscripts`) since the card was drawn. A card that names no file, or one that
-   * is gone, says so — a control that silently does nothing is what reads as broken.
+   * Nothing here comes from the webview but the tool call id and the artifact word: the path is looked up in
+   * the host's record of what this session's `details` payloads reported, then re-checked against the disk with
+   * the check that artifact's own extension, because a run may have been pruned (`subagent.keepTranscripts`
+   * deletes the reports too) since the card was drawn. A card that names no file, or one that is gone, says so
+   * — a control that silently does nothing is what reads as broken.
    */
-  private async openSubagentLog(toolCallId: string): Promise<void> {
-    const target = pickSubagentLog(this.subagentLogs.pathsOf(toolCallId));
+  private async openSubagentArtifact(
+    toolCallId: string,
+    kind: SubagentArtifactKind,
+  ): Promise<void> {
+    const target = pathForKind(this.subagentLogs.pathsOf(toolCallId), kind);
+    const name =
+      kind === 'transcript'
+        ? 'transcript'
+        : kind === 'runLog'
+          ? 'run log'
+          : 'report file';
     if (!target) {
       void vscode.window.showWarningMessage(
-        'Amulet: that runtime reported no transcript for this subagent run.',
+        `Amulet: that runtime reported no ${name} for this subagent run.`,
       );
       return;
     }
-    if (!isReadableLogfile(target)) {
+    if (!isReadableArtifact(target, kind)) {
       void vscode.window.showWarningMessage(
-        `Amulet: that subagent transcript is no longer on disk: ${target}`,
+        `Amulet: that subagent ${name} is no longer on disk: ${target}`,
       );
       return;
     }

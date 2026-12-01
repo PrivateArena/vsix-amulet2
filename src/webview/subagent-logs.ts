@@ -2,25 +2,33 @@
  * Where a subagent run's own files live, and which one a click may open.
  *
  * A child session is not a process and not a session of this runtime: it writes its own transcript
- * (`<parent session dir>/subagent/<stamp>_<id>.jsonl`, whole thinking included) and — when
- * `subagent.debugLog` is on — one harness log per run (`<tmp>/pi-subagent/<stamp>_<role>_<id>.jsonl`).
- * Both paths are reported by pi-subagent inside the tool's `details`, on every progress update and again
- * on the settled result, so the host is the only party that ever has to read them off the wire.
+ * (`<parent session dir>/subagent/<stamp>_<id>.jsonl`, whole thinking included), one harness log per run when
+ * `subagent.debugLog` is on (`<tmp>/pi-subagent/<stamp>_<role>_<id>.jsonl`), and — when it had a report to
+ * keep — that report spilled beside the transcript (`<transcript>.report.md`).
+ * All three paths are reported by pi-subagent inside the tool's `details` — the transcript and the log on every
+ * progress update, the report only on the settled result — so the host is the only party that ever has to read
+ * them off the wire.
  *
  * That is the whole reason this file exists: a card must not be able to name a file. The webview sends
- * the parent `subagent` tool call id, and the click resolves against the pairs recorded here — the same
- * rule `src/prompts/prompt-resource.ts` applies to a template path, and the reason no `path` field rides
- * on the {@link WebviewMessage} that asks for the transcript.
+ * the parent `subagent` tool call id and *which artifact* it wants, and the click resolves that pair against
+ * the record kept here — the same rule `src/prompts/prompt-resource.ts` applies to a template path, and the
+ * reason no `path` field rides on the {@link WebviewMessage} that asks for one.
  */
 import * as fs from 'node:fs';
-import type { HistoryMessage, RpcEvent } from '../../shared/protocol';
+import type {
+  HistoryMessage,
+  RpcEvent,
+  SubagentArtifactKind,
+} from '../../shared/protocol';
 
-/** The two files one subagent run leaves behind; either can be absent. */
+/** The files one subagent run leaves behind; any of them can be absent. */
 export interface SubagentLogPaths {
   /** The child's own transcript: the complete conversation, thinking included. */
   transcript?: string;
   /** pi-subagent's harness log of the run, with its budget and exit lines. */
   log?: string;
+  /** The run's report, spilled as markdown next to the transcript (`pi-subagent/transcript/report-spill.ts`). */
+  report?: string;
 }
 
 /**
@@ -35,7 +43,7 @@ function str(value: unknown): string | undefined {
 }
 
 /**
- * The two paths a subagent `details` payload reports, or nothing when it reports neither.
+ * The paths a subagent `details` payload reports, or nothing when it reports none.
  *
  * Deliberately not a "is this a subagent card" test: the only question asked here is which file a click
  * should open, and a card that never names a file simply gets no control. An older pi-subagent reports
@@ -49,30 +57,41 @@ export function readSubagentLogPaths(
   const raw = details as Record<string, unknown>;
   const transcript = str(raw.childSessionFile);
   const log = str(raw.turnLogFile);
-  if (!transcript && !log) return undefined;
+  const report = str(raw.reportFile);
+  if (!transcript && !log && !report) return undefined;
   // Only the fields that exist: an explicit `undefined` would overwrite a path already recorded for the
   // same call, and the settled result reports one file while a progress update reported the other.
   return {
     ...(transcript ? { transcript } : {}),
     ...(log ? { log } : {}),
+    ...(report ? { report } : {}),
   };
 }
 
 /**
- * The one file that stands for "what the subagent did": its transcript. The harness log is the fallback
- * for a run whose transcript never appeared, and nothing at all when the runtime reported no path — a
- * control that opens the wrong file is worse than one that is missing.
+ * The file one artifact word stands for, or nothing when this run never reported it — so a card that offers
+ * `report` and a host that resolves it agree by reading the same record, and neither invents a path.
+ *
+ * Replaces the old "the transcript, else the run log" fallback: a click now says which file it means, and
+ * opening the harness log when the human asked for the transcript would be the wrong file with the right
+ * provenance.
  */
-export function pickSubagentLog(
+export function pathForKind(
   paths: SubagentLogPaths | undefined,
+  kind: SubagentArtifactKind,
 ): string | undefined {
-  return paths?.transcript ?? paths?.log;
+  if (!paths) return undefined;
+  return kind === 'transcript'
+    ? paths.transcript
+    : kind === 'runLog'
+      ? paths.log
+      : paths.report;
 }
 
 /**
- * A transcript path is opened only as itself: a real file, with the extension every pi session and run log
- * uses. This is not a sandbox — the value came off the wire, not out of a webview input — it is the check
- * that a stale path, a deleted file, or a payload that named something else fails quietly instead of
+ * A transcript or run-log path is opened only as itself: a real file, with the extension every pi session and
+ * run log uses. This is not a sandbox — the value came off the wire, not out of a webview input — it is the
+ * check that a stale path, a deleted file, or a payload that named something else fails quietly instead of
  * opening a buffer nobody asked for.
  */
 export function isReadableLogfile(filePath: string): boolean {
@@ -84,8 +103,31 @@ export function isReadableLogfile(filePath: string): boolean {
   }
 }
 
+/**
+ * The report's own check: the same rule, markdown instead of jsonl, because pi-subagent spills
+ * `<child transcript>.report.md` and every other extension is a payload that named something else.
+ */
+export function isReadableReportfile(filePath: string): boolean {
+  if (!filePath.toLowerCase().endsWith('.md')) return false;
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The readability check the artifact's kind decides — a report is not a transcript, and neither is a log. */
+export function isReadableArtifact(
+  filePath: string,
+  kind: SubagentArtifactKind,
+): boolean {
+  return kind === 'report'
+    ? isReadableReportfile(filePath)
+    : isReadableLogfile(filePath);
+}
+
 function empty(paths: SubagentLogPaths | undefined): boolean {
-  return !paths || (!paths.transcript && !paths.log);
+  return !paths || (!paths.transcript && !paths.log && !paths.report);
 }
 
 /**

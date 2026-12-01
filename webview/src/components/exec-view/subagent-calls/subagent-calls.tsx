@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LuBrain, LuCheck, LuCopy, LuFileText, LuX } from 'react-icons/lu';
+import { LuBrain, LuCheck, LuCopy, LuX } from 'react-icons/lu';
 import { actions } from '../../../apis/actions';
 import type { ToolExec } from '../../../store';
 import { useRedact } from '../../../stores/privacy-store';
@@ -22,10 +22,11 @@ import {
   toolRowPreview,
 } from '../tool-display';
 import {
-  subagentHasLog,
+  subagentArtifacts,
   subagentMetaLine,
   subagentStatusOf,
   subagentTailLine,
+  type SubagentArtifactKind,
   type SubagentDetailsView,
   type SubagentReasoningTurn,
 } from './subagent-details';
@@ -55,6 +56,35 @@ export interface SubagentCallsProps {
    */
   outputsStored?: boolean;
 }
+
+/**
+ * What the footer calls each artifact a run can be opened on, and what its link says it does.
+ *
+ * The word is the label and the hover text names the file, because the three differ in what a reader wants
+ * from them: the transcript is the whole run, the run log is the harness's own record (`subagent.debugLog`),
+ * the report is the child's answer as it was written to disk. The click carries this word and the parent call
+ * id — never the path (AGENTS.md, "The transcript control is addressed by tool call id, never by a path").
+ */
+const ARTIFACT_PHRASES: Record<
+  SubagentArtifactKind,
+  { word: string; tip: string; aria: string }
+> = {
+  transcript: {
+    word: 'transcript',
+    tip: "Open this run's transcript in the editor",
+    aria: 'Open the subagent transcript',
+  },
+  runLog: {
+    word: 'run log',
+    tip: "Open this run's harness log in the editor",
+    aria: 'Open the subagent run log',
+  },
+  report: {
+    word: 'report',
+    tip: "Open this run's spilled report in the editor",
+    aria: 'Open the subagent report',
+  },
+};
 
 /**
  * Body of a subagent card: the calls the child made (live, streamed), what it thought
@@ -108,6 +138,9 @@ export function SubagentCalls({
     running,
   );
   const reasoning = details.reasoning;
+  // The files this run reported, and so the links the footer may offer. A path the payload never named is a
+  // link that would fail, so it is not offered — the host holds the real path and resolves the id on the click.
+  const artifacts = subagentArtifacts(details);
 
   return (
     <div className="subagent-calls">
@@ -161,7 +194,7 @@ export function SubagentCalls({
           <MdRender>{report}</MdRender>
         </div>
       )}
-      {(state || meta || subagentHasLog(details)) && (
+      {(state || meta || artifacts.length > 0) && (
         <div className="sub-agent-meta">
           <span className="sub-agent-summary">
             {state && (
@@ -172,19 +205,27 @@ export function SubagentCalls({
             )}
             {meta && <span className="sub-agent-stats">{meta}</span>}
           </span>
-          {subagentHasLog(details) && (
-            <Tooltip
-              content="Open this run's transcript in the editor"
-              side="top"
-              align="end">
-              <button
-                type="button"
-                className="exec-action ctl-subagent-log"
-                aria-label="Open the subagent transcript"
-                onClick={() => actions.openSubagentLog(toolCallId)}>
-                <LuFileText aria-hidden />
-              </button>
-            </Tooltip>
+          {artifacts.length > 0 && (
+            <span className="sub-agent-artifacts">
+              {artifacts.map((kind) => {
+                const phrase = ARTIFACT_PHRASES[kind];
+                return (
+                  <span key={kind} className="sub-agent-artifact">
+                    <Tooltip content={phrase.tip} side="top" align="end">
+                      <button
+                        type="button"
+                        className="ctl-subagent-artifact"
+                        aria-label={phrase.aria}
+                        onClick={() =>
+                          actions.openSubagentArtifact(toolCallId, kind)
+                        }>
+                        {phrase.word}
+                      </button>
+                    </Tooltip>
+                  </span>
+                );
+              })}
+            </span>
           )}
         </div>
       )}
@@ -205,7 +246,7 @@ function StateGlyph({ status }: { status: ToolExec['status'] }) {
  *
  * A bounded view: pi-subagent ships the newest turns and says when it dropped older ones,
  * because thinking is the cheapest thing on the wire to lose and the most expensive to send
- * whole. The transcript behind the footer's control is the complete record, which is what the
+ * whole. The transcript behind the footer's `transcript` link is the complete record, which is what the
  * truncation note points at.
  *
  * `live` is the thought still being thought — the `details.stream` tail on the thinking channel,

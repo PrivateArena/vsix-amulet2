@@ -4,6 +4,7 @@ import type {
   McpExposure,
   PackageScope,
   ProviderLoginRequest,
+  SubagentArtifactKind,
   ThinkingLevel,
 } from '../../../shared/protocol';
 import { postMessage } from './vscode';
@@ -32,11 +33,12 @@ export const actions = {
   openToolImage: (toolCallId: string, path: string) =>
     postMessage({ type: 'openToolImage', toolCallId, path }),
   /**
-   * Open the transcript a subagent run wrote. Addressed by the parent call id and **not** by a path: the
-   * host resolves the file from the `details` it read off the wire, so no surface can name a file to open.
+   * Open one artifact a subagent run wrote — `transcript`, `runLog` or `report` — in the editor. Addressed by
+   * the parent call id and **not** by a path: the host resolves the file from the `details` it read off the
+   * wire, so no surface can name a file to open.
    */
-  openSubagentLog: (toolCallId: string) =>
-    postMessage({ type: 'openSubagentLog', toolCallId }),
+  openSubagentArtifact: (toolCallId: string, kind: SubagentArtifactKind) =>
+    postMessage({ type: 'openSubagentArtifact', toolCallId, kind }),
   steer: (text: string) => postMessage({ type: 'steer', text }),
   abort: () => postMessage({ type: 'abort' }),
   /**

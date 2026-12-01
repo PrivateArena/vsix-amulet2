@@ -371,17 +371,50 @@ body.animations-disabled .sub-agent-dot {
   }
 }
 
-/* The footer sits in the card body, where no `.exec-header:hover` rule reaches, so its control
-   states itself — and stays half-visible rather than invisible, because "where do I read the whole
-   thinking of that run?" is a question the card has to answer without a hunt. */
-.ctl-subagent-log {
+/* The footer's links to the files this run wrote. One **wrapper** is pushed to the right end: had each link kept
+   the old control's `margin-left: auto`, the group would have spread itself across the free space instead of
+   sitting together. */
+.sub-agent-artifacts {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
   margin-left: auto;
-  opacity: 0.7;
-  pointer-events: auto;
 }
 
-.ctl-subagent-log:hover,
-.ctl-subagent-log:focus-visible {
+/* The join between two links — the same `·` the footer's two halves use, and written in CSS for the same
+   reason, so a card that reported one file does not lead with a stray separator. It hangs on the wrapper and
+   not on the button, so the dot is not part of what a click opens. */
+.sub-agent-artifact + .sub-agent-artifact::before {
+  content: '·';
+  margin: 0 6px;
+  color: var(--amulet-fg-faint);
+}
+
+/* A footer link, not the icon-button `.exec-action` it replaces: that one is a 20×20 square that hides until
+   the card is hovered, and a word has to be readable where the file names are — the question "where do I read
+   the whole run?" is asked while the footer is already being read. Half-lit muted ink until pointed at. */
+.ctl-subagent-artifact {
+  padding: 0 1px;
+  border: none;
+  background: transparent;
+  color: var(--amulet-fg-muted);
+  font-family: inherit;
+  font-size: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.ctl-subagent-artifact:hover,
+.ctl-subagent-artifact:focus-visible {
+  color: var(--amulet-link);
+  text-decoration: underline;
   opacity: 1;
+}
+
+.ctl-subagent-artifact:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--amulet-focus-halo);
+  border-radius: var(--amulet-radius-sm);
 }

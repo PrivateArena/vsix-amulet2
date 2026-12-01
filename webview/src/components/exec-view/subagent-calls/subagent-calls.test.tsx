@@ -405,7 +405,7 @@ describe('subagent card body', () => {
     expect(html).toContain('sub-agent-state is-done');
   });
 
-  it('offers the transcript only when the runtime named one', () => {
+  it('offers a link per artifact the runtime named', () => {
     const withLog = body({
       toolCallId: 'P',
       status: 'done',
@@ -417,8 +417,28 @@ describe('subagent card body', () => {
       calls: [],
       tools: {},
     });
-    expect(withLog).toContain('ctl-subagent-log');
+    expect(withLog).toContain('ctl-subagent-artifact');
     expect(withLog).toContain('Open the subagent transcript');
+    expect(withLog).toContain('>transcript</button>');
+    // The icon button this replaces is gone, and a file nobody named gets no link.
+    expect(withLog).not.toContain('ctl-subagent-log');
+    expect(withLog).not.toContain('Open the subagent run log');
+    expect(withLog).not.toContain('Open the subagent report');
+
+    const withRunLog = body({
+      toolCallId: 'P',
+      status: 'done',
+      details: {
+        status: 'completed',
+        exit: 'done',
+        turnLogFile: '/tmp/pi-subagent/a.jsonl',
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(withRunLog).toContain('Open the subagent run log');
+    expect(withRunLog).toContain('>run log</button>');
+    expect(withRunLog).not.toContain('Open the subagent transcript');
 
     const withoutLog = body({
       toolCallId: 'P',
@@ -427,6 +447,77 @@ describe('subagent card body', () => {
       calls: [],
       tools: {},
     });
-    expect(withoutLog).not.toContain('ctl-subagent-log');
+    expect(withoutLog).not.toContain('ctl-subagent-artifact');
+    expect(withoutLog).not.toContain('sub-agent-artifacts');
+  });
+
+  it('links the spilled report only once the run has settled', () => {
+    // `progressDetails` reports the transcript and the harness log but never the report: pi-subagent writes
+    // that file in `composeResult`. So a live card must not offer a link to a file that cannot exist yet.
+    const running = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        phase: 'finalReport',
+        childSessionFile: '/home/u/.pi/…/subagent/a.jsonl',
+        turnLogFile: '/tmp/pi-subagent/a.jsonl',
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(running).toContain('Open the subagent transcript');
+    expect(running).toContain('Open the subagent run log');
+    expect(running).not.toContain('Open the subagent report');
+    expect(running).not.toContain('>report</button>');
+
+    const settled = body({
+      toolCallId: 'P',
+      status: 'done',
+      details: {
+        status: 'completed',
+        exit: 'done',
+        childSessionFile: '/home/u/.pi/…/subagent/a.jsonl',
+        turnLogFile: '/tmp/pi-subagent/a.jsonl',
+        reportFile: '/home/u/.pi/…/subagent/a.report.md',
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(settled).toContain('Open the subagent report');
+    expect(settled).toContain('>report</button>');
+    // The rule the whole control exists to obey: the paths stay on the host side of the wire. If a future
+    // title or tooltip spells one into the DOM, this card has become a way to name a file.
+    expect(settled).not.toContain('a.report.md');
+    expect(settled).not.toContain('subagent/a.jsonl');
+    expect(settled).not.toContain('pi-subagent/');
+  });
+
+  it('right-aligns the links as one group, separated the way the footer separates everything else', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'done',
+      details: {
+        title: 'Explore',
+        status: 'completed',
+        exit: 'done',
+        turns: 4,
+        childSessionFile: '/home/u/.pi/…/subagent/a.jsonl',
+        turnLogFile: '/tmp/pi-subagent/a.jsonl',
+        reportFile: '/home/u/.pi/…/subagent/a.report.md',
+      },
+      calls: [],
+      tools: {},
+    });
+    // One wrapper carries the alignment; the links themselves sit inside it, joined by the CSS `·`.
+    const group = html.match(
+      /<span class="sub-agent-artifacts">[\s\S]*?<\/span>\s*<\/div>/,
+    )?.[0];
+    expect(group).toBeDefined();
+    expect(group).toContain('class="sub-agent-artifact"');
+    expect(group?.match(/ctl-subagent-artifact/g)).toHaveLength(3);
+    expect(group?.indexOf('sub-agent-artifacts')).toBeLessThan(
+      group?.indexOf('ctl-subagent-artifact') ?? 0,
+    );
   });
 });
