@@ -9,17 +9,21 @@ import { useCopyFeedback } from '../../../hooks/use-copy-feedback';
 import { MdRender } from '../../md-render';
 import { LoadingPulse } from '../../ui/ld';
 import { Tooltip } from '../../ui/tooltip';
+import { PatchView } from '../../patch-view';
 import {
   FILE_TOOLS,
   TOOL_LABELS,
   childCalls,
+  changesOf,
   countCallRows,
   oneLine,
+  splitPath,
   tipHead,
   tipTail,
   toolDuration,
   toolFullText,
   toolRowPreview,
+  type PathLabel,
 } from '../tool-display';
 import {
   subagentArtifacts,
@@ -55,6 +59,13 @@ export interface SubagentCallsProps {
    * live events: it carries no outputs, so most rows there have nothing to show.
    */
   outputsStored?: boolean;
+  /**
+   * The card's own body is open because the human asked for that (`amulet.expandSubagent`, menu:
+   * **Uncollapse subagents**), so the thoughts inside it are open too. Passed in, not read from the store here:
+   * the card owner already decided the disclosure state of this card, and a row must not disagree with the
+   * header above it.
+   */
+  expandSubagent?: boolean;
 }
 
 /**
@@ -107,6 +118,7 @@ export function SubagentCalls({
   status,
   complete,
   outputsStored,
+  expandSubagent,
 }: SubagentCallsProps) {
   const running = status === 'running';
   // The child's speed: the live decode window while it writes, else the counters on its own payload —
@@ -180,6 +192,9 @@ export function SubagentCalls({
           live={liveThought}
           running={running}
           truncated={details.reasoningTruncated}
+          // A settled card whose body the preference holds open shows the thoughts, not their headlines: a
+          // section that stayed folded behind a click is the reason the switch read as broken.
+          openByDefault={!!expandSubagent && !running}
         />
       )}
       {liveReport && (
@@ -258,11 +273,14 @@ function ThinkingSection({
   live,
   running,
   truncated,
+  openByDefault,
 }: {
   turns: SubagentReasoningTurn[];
   live?: SubagentReasoningTurn | null;
   running: boolean;
   truncated?: boolean;
+  /** The settled card is held open by the preference, so its thoughts are too. */
+  openByDefault?: boolean;
 }) {
   const follow = useStickToBottom<HTMLUListElement>(
     turns.length + (live ? 1 : 0),
@@ -283,6 +301,7 @@ function ThinkingSection({
             entry={entry}
             latest={index === lastSettled}
             running={running}
+            openByDefault={openByDefault}
           />
         ))}
         {live && (
@@ -308,21 +327,30 @@ function ThinkingSection({
  * A `live` row is the response still streaming: a pulse instead of the brain glyph, and its text is
  * already the newest-first one-liner the card clipped from the stream tail, so the preview shows the
  * end of what the model has written rather than the beginning of a thought that is not finished.
+ *
+ * The disclosure follows the card's own idiom: `openByDefault` (the preference, or a row that is the newest one
+ * while the run goes on) is the *default*, and a click is an override that survives the default changing under it —
+ * including the moment the human flips **Uncollapse subagents** in the menu, which is what makes an already-drawn
+ * transcript respond instead of waiting for a reload.
  */
 function ThinkingRow({
   entry,
   latest,
   running,
   live,
+  openByDefault,
 }: {
   entry: SubagentReasoningTurn;
   latest: boolean;
   running: boolean;
   live?: boolean;
+  openByDefault?: boolean;
 }) {
   const redact = useRedact();
   const text = redact(entry.text);
-  const [open, setOpen] = useState(latest && running);
+  const [override, setOverride] = useState<boolean | null>(null);
+  const open = override ?? (openByDefault || (latest && running));
+  const toggle = () => setOverride(!open);
   // The preview is the thought's own first line, so it is the censored text — and the body below renders
   // `text` for the same reason: nothing here is ever handed back to the run.
   const preview = live
@@ -336,11 +364,11 @@ function ThinkingRow({
         role="button"
         tabIndex={0}
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            setOpen((v) => !v);
+            toggle();
           }
         }}>
         <span className="sub-call-state" aria-hidden>
@@ -386,11 +414,26 @@ function NestedCallRow({
   const label = TOOL_LABELS[tool.toolName] ?? tool.toolName;
   const images = tool.images;
   const { copied, copy } = useCopyFeedback();
+  // The change a finished file call made, for its disclosure: the same additions-only view the parent card
+  // draws, because "what did the child write there?" is otherwise a question with no answer on this screen. A
+  // `write`'s own result is a receipt ("Created x with 119 lines"), never the file. Only a settled call has a
+  // change to report — while it runs, the arguments are a body the model may still be writing.
+  const patch =
+    tool.status === 'running' ? [] : changesOf(tool.toolName, tool.args);
   // Gated on the stored text, not on its censored rendering: a rule that empties an output must not take
   // the row's own disclosure away with it (the body below still renders the censored text).
   const expandable =
-    !!tool.resultText || !!images?.length || children.length > 0;
+    patch.length > 0 ||
+    !!tool.resultText ||
+    !!images?.length ||
+    children.length > 0;
   const hasTip = !!(fullText || preview || tool.resultText);
+  // The target in the two halves the card header uses (see `splitPath`), because a nested row is the narrowest
+  // place in the transcript and the half that survives a squeeze is the answer to "which `store.ts`". Without the
+  // split, a read of `/home/me/project/webview/src/store.ts` prints the directory and drops the name.
+  const target: PathLabel = FILE_TOOLS.has(tool.toolName)
+    ? splitPath(preview)
+    : { dir: '', file: preview };
   // The row's own value, untruncated: the command, the path, the pattern. A nested call is
   // ellipsized to one line exactly like a top-level card, and a row that cannot be reached by
   // keyboard — because its list scrolls inside an open card — needs its Copy control in the open too.
@@ -440,7 +483,10 @@ function NestedCallRow({
           align="start"
           className="sub-call-tip"
           disabled={!hasTip}>
-          <span className="sub-call-cmd">{preview || '—'}</span>
+          <span className={`sub-call-cmd${preview ? '' : ' is-empty'}`}>
+            {target.dir && <span className="sub-call-dir">{target.dir}</span>}
+            <span className="sub-call-file">{target.file || '—'}</span>
+          </span>
         </Tooltip>
         {duration && <span className="sub-call-duration">{duration}</span>}
       </div>
@@ -486,6 +532,12 @@ function NestedCallRow({
           }`}>
           {result}
         </pre>
+      )}
+      {/* What the call put on disk, under the receipt the runtime returned. */}
+      {open && patch.length > 0 && (
+        <div className="sub-call-patch">
+          <PatchView edits={patch} />
+        </div>
       )}
       {/* The row is this call's disclosure, so it gates the read the same way the card
           does: nothing is fetched for a nested call nobody opened. */}

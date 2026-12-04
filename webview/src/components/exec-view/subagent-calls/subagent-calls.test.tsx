@@ -15,7 +15,11 @@ const { chat } = vi.hoisted(() => ({
     tools: {},
   } as unknown as Record<string, unknown>,
 }));
-vi.mock('../../contexts/chat-context', () => ({
+// A running row carries the Stop controls, which read the shared chat state — and this suite has no provider. The
+// specifier has to be the one the card actually imports. The file used to mock `'../../contexts/chat-context'`, which
+// from this folder is a path that does not exist: the mock never applied, and `useChatState` throws outside a provider
+// (`chat-context.tsx:22`) — which is why no test here had ever rendered a *running* nested row.
+vi.mock('../../../contexts/chat-context', () => ({
   useChatState: () => chat,
   useChatDispatch: () => () => {},
   useReady: () => true,
@@ -55,6 +59,42 @@ function body(props: Parameters<typeof SubagentCalls>[0]): string {
 describe('subagent card body', () => {
   beforeEach(() => {
     Object.assign(chat, { streaming: false, bridge: { available: false } });
+  });
+
+  it('keeps the file name when the path does not fit', () => {
+    // A nested row is one line wide, and a long absolute path is wider than the row. The directory is the half
+    // that gives way (the same rule the card header uses), so the reader still sees WHICH file was opened — and
+    // the line window travels with the name, because that is the half that survives.
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running' },
+      tools: {},
+      calls: [
+        nested({
+          toolName: 'read',
+          args: {
+            path: '/home/me/project/webview/src/components/store.ts',
+            offset: 10,
+            limit: 5,
+          },
+        }),
+      ],
+    });
+    expect(html).toContain(
+      'class="sub-call-dir">/home/me/project/webview/src/components<',
+    );
+    expect(html).toContain('class="sub-call-file">/store.ts:10-14<');
+    // A command is not a path, so nothing is split in the middle of a shell line.
+    const shell = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running' },
+      tools: {},
+      calls: [nested({ toolName: 'bash', args: { command: 'ls -a | head' } })],
+    });
+    expect(shell).not.toContain('sub-call-dir');
+    expect(shell).toContain('class="sub-call-file">ls -a | head<');
   });
 
   it('gives every nested call its own copy control', () => {
@@ -342,6 +382,123 @@ describe('subagent card body', () => {
     });
     expect(html).not.toContain('is-live');
     expect(html).not.toContain('still writing');
+  });
+
+  it('shows nothing inside a call that is still running', () => {
+    // The row is one line and its body waits for the call to return: pi reports no output for a nested `write`,
+    // and a shell's output behind a click is what this card has always done. A window of arriving text inside
+    // every running row was tried and read as noise, so the row keeps its silence — and offers no disclosure.
+    const write = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running' },
+      tools: {},
+      calls: [
+        nested({
+          toolCallId: 'P/1',
+          toolName: 'write',
+          status: 'running',
+          args: { path: '/a/b.ts', content: 'export const a = 1;\n' },
+          resultText: undefined,
+        }),
+      ],
+    });
+    // Not even a disclosure: there is nothing honest to open, so the row is not a button.
+    expect(write).not.toContain('aria-expanded');
+    expect(write).not.toContain('sub-call-patch');
+    // A shell that has printed something can be opened, and its output is the settled one the runtime reported.
+    const shell = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running' },
+      tools: {},
+      calls: [nested({ toolCallId: 'P/2', resultText: 'gcc -c foo.c' })],
+    });
+    expect(shell).toContain('aria-expanded="false"');
+    expect(shell).not.toContain('sub-stream');
+  });
+
+  it('offers a disclosure for the change a finished file call made', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'done',
+      details: { status: 'completed', exit: 'done' },
+      calls: [
+        nested({
+          toolCallId: 'P/1',
+          toolName: 'write',
+          status: 'done',
+          args: { path: '/a/b.ts', content: 'export const a = 1;\n' },
+          // No output of its own: the row is openable because of the change it made, and nothing else.
+          resultText: undefined,
+        }),
+      ],
+      tools: {},
+    });
+    // Folded, like every row of a settled card — but *openable*, which it would not be: a `write`'s own result is a
+    // receipt the runtime never sent here, so the change is the only reason this row has a body at all.
+    expect(html).toContain('sub-call-row-openable');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('sub-call-patch');
+  });
+
+  it("holds the child's thoughts open when the preference holds the card open", () => {
+    const props = {
+      toolCallId: 'P',
+      status: 'done' as const,
+      details: {
+        status: 'completed',
+        exit: 'done',
+        reasoning: [
+          {
+            turn: 1,
+            text: 'Look at the tree.\nThe manifest is the second half.',
+          },
+          { turn: 2, text: 'Read the manifest.\nThen patch the reducer.' },
+        ],
+      },
+      calls: [],
+      tools: {},
+    };
+    // Folded, a thought is its first line only — which is exactly why the switch looked dead: the headline of
+    // every row was already on screen, and the body behind the click was the part that never arrived.
+    const folded = body({ ...props, expandSubagent: false });
+    expect(folded).toContain('Look at the tree.');
+    expect(folded).not.toContain('The manifest is the second half.');
+    expect(folded).not.toContain('sub-thought-body');
+
+    const open = body({ ...props, expandSubagent: true });
+    expect(open).toContain('The manifest is the second half.');
+    expect(open).toContain('Then patch the reducer.');
+    expect(open.match(/sub-thought-body/g)).toHaveLength(2);
+    expect(open.match(/aria-expanded="true"/g)).toHaveLength(2);
+  });
+
+  it('leaves the live thought rule alone when the preference is on', () => {
+    // While the child runs, only the newest thought opens itself — every settled thought of a long run standing
+    // open at once is the noise the preference exists to avoid, and the card body is open regardless.
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      expandSubagent: true,
+      details: {
+        status: 'running',
+        reasoning: [
+          {
+            turn: 1,
+            text: 'Look at the tree.\nThe older half must stay folded.',
+          },
+          {
+            turn: 2,
+            text: 'Read the manifest.\nThe newest half is the one being watched.',
+          },
+        ],
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).not.toContain('The older half must stay folded.');
+    expect(html).toContain('The newest half is the one being watched.');
   });
 
   it('shows a growing bill from details.usage while the child runs', () => {

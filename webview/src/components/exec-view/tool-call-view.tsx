@@ -92,6 +92,11 @@ interface NestedView {
   nestedComplete?: boolean;
   /** False for a list that came back from the runtime's persisted record. */
   outputsStored: boolean;
+  /**
+   * The preference that holds a finished child's card open (`amulet.expandSubagent`), handed to the body so its
+   * thinking rows agree with the header above them instead of folding the answer back behind a click.
+   */
+  expandSubagent: boolean;
 }
 
 /** What a card states about what the model reads. The card itself always shows the real output. */
@@ -275,6 +280,7 @@ function ExecBlockView({
     report,
     nestedComplete: tool?.nestedComplete,
     outputsStored: !tool?.nestedFromRecord,
+    expandSubagent,
   };
 
   // Whether pi is really executing this call right now. A card built from a tool call
@@ -510,6 +516,7 @@ function ToolBody({
           status={status}
           complete={view.nestedComplete}
           outputsStored={view.outputsStored}
+          expandSubagent={view.expandSubagent}
         />
       </>
     );

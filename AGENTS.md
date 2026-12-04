@@ -136,7 +136,7 @@ what it sees. It is the only thing standing between a mirrored rule and a silent
 
 ## Configuration surface
 
-Extension settings live under the `amulet.*` namespace (declared in [`package.json`](package.json) `contributes.configuration`): `binaryPath`, `agentDir`, `defaultModel`, `thinkingLevel`, `autoCompact`, `autoRetry`, `expandThinking`, `expandSubagent`, `preserveLineBreaks`, `reducedMotion`, `privacyMode`, `privacyRules`, `notifyOnTurnDone`, `notifyOnApproval`, `notifySystem`, `notifySticky`, `notifyClickToFocus`, `contextEditing`, `extraArgs`. A key the user has not set in `amulet.*` falls back to its pre-rebrand `pintra.*` twin (the extension shipped as Pintra until 1.0.14) — see `LEGACY_SECTION`/`isExplicitlySet` in [`src/config.ts`](src/config.ts); the legacy namespace is **read-only**. `affectsRestart` / `affectsSetting` watch both namespaces, so editing a `pintra.*` key still restarts the runtime and re-applies the thinking level. Changing a **restart-affecting** setting triggers a runtime restart via `affectsRestart` in [`src/config.ts`](src/config.ts) — keep that list in sync when adding settings that alter how the child process is spawned. `contextEditing` (default **on**) is one of them: it decides whether the child is started with the bridge that carries context surgery _and_ the per-command Stop, it is `machine`-scoped for the same reason as `extraArgs`, it has no `pintra.*` twin, and it is **not** part of `webviewConfig()` — whether the bridge is actually live is capability state about a running child, so it travels on the `bridgeStatus` HostMessage instead of a settings echo. 'expandThinking`is webview-only: the host pushes it in the`config` `HostMessage`(see`webviewConfig()`), and the webview writes it back with the `setExpandThinking` `WebviewMessage`(into`amulet.*`only).`expandSubagent` (default **off**, menu: **Uncollapse subagents**) takes exactly that route and adds one rule of its own: a finished subagent card keeps its body open instead of folding to a header, and it is held in [`webview/src/stores/subagent-expand-store.ts`](webview/src/stores/subagent-expand-store.ts) rather than in the chat store because its reader is a tool card, and a card subscribed to the whole chat state repaints on every streamed token — the thing the windows inside it are memoised against.
+Extension settings live under the `amulet.*` namespace (declared in [`package.json`](package.json) `contributes.configuration`): `binaryPath`, `agentDir`, `defaultModel`, `thinkingLevel`, `autoCompact`, `autoRetry`, `expandThinking`, `expandSubagent`, `preserveLineBreaks`, `reducedMotion`, `privacyMode`, `privacyRules`, `notifyOnTurnDone`, `notifyOnApproval`, `notifySystem`, `notifySticky`, `notifyClickToFocus`, `contextEditing`, `extraArgs`. A key the user has not set in `amulet.*` falls back to its pre-rebrand `pintra.*` twin (the extension shipped as Pintra until 1.0.14) — see `LEGACY_SECTION`/`isExplicitlySet` in [`src/config.ts`](src/config.ts); the legacy namespace is **read-only**. `affectsRestart` / `affectsSetting` watch both namespaces, so editing a `pintra.*` key still restarts the runtime and re-applies the thinking level. Changing a **restart-affecting** setting triggers a runtime restart via `affectsRestart` in [`src/config.ts`](src/config.ts) — keep that list in sync when adding settings that alter how the child process is spawned. `contextEditing` (default **on**) is one of them: it decides whether the child is started with the bridge that carries context surgery _and_ the per-command Stop, it is `machine`-scoped for the same reason as `extraArgs`, it has no `pintra.*` twin, and it is **not** part of `webviewConfig()` — whether the bridge is actually live is capability state about a running child, so it travels on the `bridgeStatus` HostMessage instead of a settings echo. `expandThinking` is webview-only: the host pushes it in the `config` `HostMessage` (see `webviewConfig()`), and the webview writes it back with the `setExpandThinking` `WebviewMessage` (into `amulet.*` only). `expandSubagent` (default **off**, menu: **Uncollapse subagents**) takes exactly that route and adds one rule of its own: a finished subagent card keeps its body open instead of folding to a header, **and the thinking rows inside it are open too** — the card's own body is a wrapper, and a card that opened onto a list of headlines the reader still had to click is why the switch read as doing nothing. The disclosure is passed down from the card owner (`NestedView.expandSubagent` → `SubagentCalls`' prop → `ThinkingSection`'s `openByDefault`), because the header already decided this card's state and a row must not disagree with it; and every row keeps a click as an _override_, not a one-way switch, so the preference is the default and never a cage. It is held in [`webview/src/stores/subagent-expand-store.ts`](webview/src/stores/subagent-expand-store.ts) rather than in the chat store because its reader is a tool card, and a card subscribed to the whole chat state repaints on every streamed token — which is what the card's memoisation is there to avoid.
 
 `privacyMode` + `privacyRules` are the other webview-only pair, and they follow the same route
 (`setPrivacyMode` → `amulet.privacyMode` → `webviewConfig()` → `config`). Two rules they must keep:
@@ -471,26 +471,31 @@ not. Read this before adding anything to that card:
   - two `stream` samples are **never** differentiated across a response boundary: the counters reset per response and
     `turn` is a hint, not an identifier — `liveDecodeRate` is stateless so this cannot happen by accident;
   - the `tail` goes where its `channel` says — the live entry of the Thinking section (numbered with the stream's own
-    `turn`, marked `is-live`, a pulse for a glyph), a `calling <tool>` window (`writing a call` when no name has
-    arrived — the card invents none), or the running report — and **never** interleaved into the nested-call
+    `turn`, marked `is-live`, a pulse for a glyph), a `calling <tool>: …` line (`writing a call: …` when no name has
+    arrived — the card invents none), or the running report's preview — and **never** interleaved into the nested-call
     list, which is anchored by call ids a thought or a sentence does not have.
     `details.usage` is the bill over the **finished** responses from the first one on, so a running card shows a growing
     cost; `subagentTokensText` prints `details.tokens` when the runtime pre-formatted it and the same sentence computed
     from `usage` when it did not.
-- **A live tail is a window, never one line.** `subagentLiveStream()` returns the tail with its newlines (it trims the
-  padding and refuses what is left after that) and `StreamWindow` cuts it to `STREAM_WINDOW_LINES` rows through the same
-  `buildStreamTail()` the parent card's streaming `write` body uses, following the newest row while the child writes and
-  folding the rows the box cannot hold. The old card collapsed the tail to one line with `subagentTailLine()` and let CSS
-  ellipsize the end, which turned a paragraph arriving a second at a time into a ticker — and a 400-character page is
-  three rows, so the producer's budget went to `STREAM_PREVIEW_CHARS = 1_200` for the same reason. Two rules go with it:
-  censoring runs on the whole text **before** the cut (a rule that ran on a row could not match what the cut removed), and
-  the window shows only what the runtime reported, so a fold note says how many rows are above it.
+- **A live tail is one line, never a page.** The card collapses the tail with `subagentTailLine()` — whitespace
+  folded, then clipped from the **front** to the newest 200 characters, because on a live line the newest characters
+  are the point — and CSS ellipsizes whatever the box cannot hold. A multi-line `StreamWindow` over the same text was
+  built and **measured worse**: inside a card that is itself a row of a conversation, a box of arriving prose hides the
+  one thing the reader wanted (what the child is writing _this second_) behind rows that were interesting a moment ago.
+  The producer still ships a page (`pi-subagent/streaming.ts::STREAM_PREVIEW_CHARS = 1_200`) and the card prints the
+  newest line of it; do not re-window it here.
+- **A running nested row stays a row.** A row is one ellipsized line and its body waits for the call to return: the
+  settled `resultText` behind the disclosure, and nothing at all for a tool the runtime reports nothing about while it
+  runs (`read`, `edit`, a third-party tool). A shell's output _does_ arrive early on `tool_execution_update` (verified
+  against a live child: 7 output-bearing updates for one nested `bash`) and a `write`'s `args.content` is complete at
+  `tool_execution_start` — but drawing either inside the row is the same experiment as the bullet above, and it is not
+  done. A running `write`'s arguments are not yet a change either, so its row is not even openable until it settles.
 - **A response's prose survives its response; a thought and a call do not.** `end()` in `pi-subagent/streaming.ts` keeps
   the `text` tail (labelled `ended`, because a cursor belongs to characters that can still change) since a child's answer
   usually lands between two progress events, and drops the thinking tail (the reasoning trail has it) and the call tail
-  (`tool_execution_start` brings the row that owns it). Amulet reads `ended` to withhold the caret — `subagent-calls.test.tsx`
-  has the case, and the payload rule is `SubagentStream.ended`. Two rules make the survival real rather than theoretical,
-  and both are the producer's:
+  (`tool_execution_start` brings the row that owns it). Amulet does not read `ended` — a one-line preview carries no
+  cursor to withhold — but the field stays mirrored in `SubagentStream` because the runtime really sends it. Two rules
+  make the survival real rather than theoretical, and both are the producer's:
   - **The boundary is an event, not a tick.** `emitProgress` floors progress at `LIVE_PROGRESS_TICK_MS`, and a response's
     `message_end` arrives milliseconds after the sample that carried its last characters — so `index.ts` forces the emit
     whose `ended` flag _changed_. Without that one frame the survived page exists in the tracker and never reaches a card.
@@ -503,24 +508,18 @@ not. Read this before adding anything to that card:
     to the caller: a response that wrote six tokens and then ran a minute-long build would otherwise be printed as a
     token a second, and `liveDecodeRate` is _preferred_ over the `generated` series. A card reading a stale pair gets the
     response's true final rate instead.
-- **A running nested row shows what it is producing.** `liveBodyOf()` in `webview/src/components/exec-view/tool-display.ts`
-  answers with the two bodies the runtime actually streams: a shell's `resultText` as it arrives (verified against a live
-  child: the nested `bash` put 7 output-bearing `tool_execution_update` events on the wire) and a `write`'s `args.content`
-  whole the moment the call starts (pi hands a nested call's arguments over complete — only a call the model itself issues
-  streams its arguments, and a child's calls are made inside the runtime), so its window shows the file without a cursor
-  and without grabbing the scroll. Everything else — `read`, `edit`, a third-party tool — reports nothing until it returns,
-  so its row shows exactly what it showed before. An open row widens the same window to every line there is instead of
-  showing the last screenful, and the settled `<pre>` draws only when it would add something to the window above it.
-- **A finished file call shows its change.** `changesOf()` gives the patch a row draws: a `write`'s body as additions, an
-  `edit`'s replacements — the parent card's `PatchView`, in the row's indent. A `write`'s own result is a receipt
-  ("Created x with 119 lines"), never the file, so without this the card could not answer what the child put on disk.
-- **One window component, three surfaces.** `StreamWindow`
+- **A finished file call shows its change.** `changesOf()` gives the patch a settled row draws when it is opened: a
+  `write`'s body as additions, an `edit`'s replacements — the parent card's `PatchView`, in the row's indent. A
+  `write`'s own result is a receipt ("Created x with 119 lines"), never the file, so without this the card could not
+  answer what the child put on disk. It is gated on the call having finished, which is also what makes the row
+  openable: no change, no disclosure.
+- **One window component, two surfaces.** `StreamWindow`
   ([`webview/src/components/exec-view/stream-window/`](webview/src/components/exec-view/stream-window/)) is the single
   owner of the sliding-window rules — censor the whole text before the cut, key rows by their place in the window so a
   tick reuses DOM, count _characters_ for the follow, and grab or blink only while `growing` says characters can still
-  arrive. A streaming `write` body, a `bash` command being typed and a subagent card's live text are its three callers,
-  and each keeps its own box, face and prefix (`+ `, `$ `). Its row count is the box's: `STREAM_WINDOW_LINES` is what
-  `.sub-stream` holds, and a window larger than its box is a scrollbar where a fold note should have said the truth.
+  arrive. A streaming `write` body and a `bash` command being typed are its two callers, and each keeps its own box,
+  face and prefix (`+ `, `$ `). Its row count is the box's, and a window larger than its box is a scrollbar where a
+  fold note should have said the truth. A subagent card is **not** a caller (see the one-line rule above).
 - **A nested row keeps the file name.** The path is split by `splitPath()` exactly like the card header — the directory
   takes the ellipsis, the name keeps its characters, and the `:120-161` window travels with the name. A nested row is the
   narrowest place in the transcript, so the old single ellipsized span cut the one half that identified the call.
@@ -538,8 +537,9 @@ not. Read this before adding anything to that card:
 - **Every repeated control takes a class.** `.ctl-row-copy` (one per nested call, in the row's action cluster, which is a
   _sibling_ of the `role="button"` row — see the ARIA note in `subagent-calls.tsx`) and `.ctl-subagent-artifact` (up to
   three per card, one per artifact the run reported, and cards repeat). `docs/ui-controls.md` lists both.
-- Verification: `subagent-details.test.ts` (the payload reader, the status vocabulary, the live window's rules),
-  `subagent-calls.test.tsx` (what each state puts on screen, including the two-half path and the withheld caret), `webview/src/store.test.ts` (the trail crossing the wire on both an update and a settled
+- Verification: `subagent-details.test.ts` (the payload reader, the status vocabulary, the one-line clip),
+  `subagent-calls.test.tsx` (what each state puts on screen, including the two-half path and which rows the preference
+  opens), `webview/src/store.test.ts` (the trail crossing the wire on both an update and a settled
   result), `src/webview/subagent-logs.test.ts` (the host's path record). On the other side, `pi-subagent/__tests__/reasoning.test.ts`
   owns the clipping and the ordering of the trail.
 

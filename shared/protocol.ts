@@ -170,13 +170,17 @@ export interface SubagentStream {
   channel?: 'thinking' | 'text' | 'toolCall';
   /** Only while `channel === 'toolCall'`: the tool whose call arguments are being streamed. */
   tool?: string;
-  /** The newest characters on that channel, clipped to the producer's page budget (`STREAM_PREVIEW_CHARS`). */
+  /**
+   * The newest characters on that channel, clipped to the producer's page budget (`STREAM_PREVIEW_CHARS`).
+   * The card prints one line of it, clipped from the front (`subagentTailLine`) — a paragraph arriving a second at
+   * a time is a ticker when it is a window, and the reader is watching the newest characters, not the page.
+   */
   tail?: string;
   /**
    * The response this sample describes has ended; this is the prose it ended on, kept until the next response writes
    * characters of its own. Set because a cursor belongs to text that can still change — and because a child's answer
    * often finishes between two progress events, so the last page is the only thing left to show (`end()` in
-   * `pi-subagent/streaming.ts`).
+   * `pi-subagent/streaming.ts`). Amulet's card needs no reading of it: a one-line tail carries no cursor to withhold.
    */
   ended?: true;
 }
@@ -1471,9 +1475,9 @@ export interface WebviewConfig {
   /** Render reasoning blocks expanded unless the user overrode one locally. */
   expandThinking: boolean;
   /**
-   * A subagent card keeps its body open after the child finishes (menu: **Uncollapse subagents**,
-   * `amulet.expandSubagent`). Rendering only: the run, the session file and the child's report are the same bytes
-   * either way — one click decides whether you have to ask to read them.
+   * A subagent card keeps its body open after the child finishes, and its thinking rows are open inside it (menu:
+   * **Uncollapse subagents**, `amulet.expandSubagent`). Rendering only: the run, the session file and the child's
+   * report are the same bytes either way — one click decides whether you have to ask to read them.
    */
   expandSubagent: boolean;
   /** The chat-view censoring switch (menu: **Privacy mode**, `amulet.privacyMode`). */

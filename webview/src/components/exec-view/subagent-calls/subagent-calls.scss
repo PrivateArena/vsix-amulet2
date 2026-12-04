@@ -89,14 +89,33 @@
   white-space: nowrap;
 }
 
-/* Ellipsized by CSS only — the full command lives in the hover tooltip. */
+/* The target, in the two halves the card header uses: a flex row whose directory gives way first, so a squeezed
+   nested row loses the front of a long path and not the file name that identifies the call. */
 .sub-call-cmd {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--amulet-fg);
+}
+
+.sub-call-dir,
+.sub-call-file {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--amulet-fg);
+}
+
+.sub-call-dir {
+  flex-shrink: 2;
+}
+
+/* A row whose tool reports no value prints an em-dash, and the name and the time are middle-aligned to that box,
+   so the dash shrinks back onto the line. */
+.sub-call-cmd.is-empty {
+  font-size: smaller;
 }
 
 .exec-content .sub-call-cmd {
@@ -132,6 +151,19 @@
 .sub-call-output-error {
   color: var(--amulet-error);
   border-color: var(--amulet-error-border);
+}
+
+/* The change a file call made, in the row's own indent. Capped like the row's output: a child that rewrites
+   a whole component must not push the rest of the card out of the conversation. The patch paints its own
+   surface and its own removed/added palette, so this box only frames and scrolls. */
+.sub-call-patch {
+  box-sizing: border-box;
+  margin: 0 12px 6px 41px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--amulet-block-divider);
+  border-radius: var(--amulet-radius-sm);
+  font-size: 0.92em;
 }
 
 /* Hover tooltip for a nested row: the full command, then its output. Inert on purpose

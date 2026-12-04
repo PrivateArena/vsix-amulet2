@@ -18,7 +18,6 @@ import {
 } from 'react-icons/lu';
 import type { IconBaseProps } from 'react-icons';
 import type { ToolExec } from '../../store';
-import { SHELL_TOOLS } from '../../../../shared/stop-command';
 import { redactText } from '../../stores/privacy-store';
 
 export const TOOL_ICONS: Record<string, ComponentType<IconBaseProps>> = {
@@ -311,42 +310,6 @@ export function changesOf(name: string, args: unknown): ToolEdit[] {
       : [];
   }
   return name === 'edit' ? editsOf(args) : [];
-}
-
-/** What a call is producing, and whether more of it is still coming. */
-export interface LiveBody {
-  text: string;
-  /**
-   * True while the runtime is sending characters for it. A shell's output arrives in pieces; a `write`'s body does not
-   * arrive in pieces at all — pi hands a nested call's arguments over complete at `tool_execution_start` (only a call
-   * the model itself issues streams its arguments, and a child's calls are made inside the runtime) — so the window
-   * shows the file the child is writing without pretending to watch it being typed.
-   */
-  grows: boolean;
-}
-
-/**
- * The text a call is producing right now, which is the one thing a row can show before the call ends.
- *
- * Two answers, and both are the runtime's own words rather than a reconstruction: a shell's output streams while it
- * runs (docs/pintra-fork.md, and verified against a live child's nested `bash`), and a `write`'s body is known the
- * moment the call starts. Every other tool reports nothing until it returns, so its row shows what it always showed. An
- * `edit` is deliberately absent: half a change is not a text a window can honestly label — and a finished call has its
- * real output behind the disclosure, so this answers for the running one only.
- */
-export function liveBodyOf(tool: ToolExec): LiveBody | null {
-  if (tool.status !== 'running') return null;
-  if (SHELL_TOOLS.includes(tool.toolName)) {
-    const text = tool.resultText ?? '';
-    return text ? { text, grows: true } : null;
-  }
-  if (tool.toolName === 'write') {
-    const content = asRecord(tool.args).content;
-    return typeof content === 'string' && content
-      ? { text: content, grows: false }
-      : null;
-  }
-  return null;
 }
 
 /**

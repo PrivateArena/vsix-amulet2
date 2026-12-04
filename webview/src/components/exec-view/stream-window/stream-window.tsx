@@ -36,12 +36,16 @@ export interface StreamWindowProps {
 /**
  * A window over text that is arriving: the newest rows, followed as it grows, folded when the head leaves.
  *
- * Three surfaces need this and were each carrying their own copy of it — a `write`'s body as its arguments stream
- * in, a `bash` command while the model types it, and a subagent card's live text — so the rules worth keeping in one
- * place are the ones a reader cannot see: the window slides rows off the *top*, so rows are keyed by their place in
- * the window and not by their line number in the text; the grip follows characters, not rows, so a long line wrapping
- * below the fold still pulls the newest row into view; and censoring runs on the whole text before it is cut, because
- * a rule that ran on one row could not match what the cut removed.
+ * Two surfaces need this and were each carrying their own copy of it — a `write`'s body as its arguments stream
+ * in, and a `bash` command while the model types it — so the rules worth keeping in one place are the ones a reader
+ * cannot see: the window slides rows off the *top*, so rows are keyed by their place in the window and not by their
+ * line number in the text; the grip follows characters, not rows, so a long line wrapping below the fold still pulls
+ * the newest row into view; and censoring runs on the whole text before it is cut, because a rule that ran on one row
+ * could not match what the cut removed.
+ *
+ * A subagent card does **not** use this: its live text is one line of the newest characters (`subagentTailLine`),
+ * because a page of arriving prose inside a card that is itself inside a conversation is harder to follow than the
+ * line the model is still writing.
  *
  * The box, its typeface and any prefix stay with the caller: a write's rows are diff rows, a command's are terminal
  * rows, and a card must not make all three look the same just because they arrived the same way.

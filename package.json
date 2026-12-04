@@ -2,7 +2,7 @@
   "name": "amulet",
   "displayName": "Amulet — Pi Agent for VS Code",
   "description": "AI coding agent for VS Code, powered by the pi runtime.",
-  "version": "1.0.69",
+  "version": "1.0.70",
   "publisher": "gunir",
   "private": true,
   "icon": "media/icon.png",
@@ -229,7 +229,7 @@
           "type": "boolean",
           "default": false,
           "order": 18,
-          "markdownDescription": "Keep a subagent card open after its child finishes, so its report and the calls it made stay on screen instead of waiting for a click. Off folds the card the moment the run settles, which keeps a run that delegated a lot readable as a conversation. Toggle this from the chat menu: **Uncollapse subagents**. A card you open or close yourself always keeps your choice."
+          "markdownDescription": "Keep a subagent card open after its child finishes, so its report, the calls it made and what it thought stay on screen instead of waiting for a click. Off folds the card the moment the run settles, and folds its thoughts back to one line each. Toggle this from the chat menu: **Uncollapse subagents**. A card or a thought you open or close yourself always keeps your choice."
         },
         "amulet.preserveLineBreaks": {
           "type": "boolean",

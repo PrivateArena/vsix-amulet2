@@ -396,6 +396,34 @@ describe('a finished subagent card', () => {
     useSubagentExpandStore.setState({ expanded: false });
   });
 
+  it("opens the child's thoughts with the card, which is the promise the menu makes", () => {
+    // The complaint this case exists for: the card body opened and the reader still had to click every thought.
+    // A finished card held open by the preference shows what the child thought, not one headline per turn.
+    applySubagentExpandConfig({ expandSubagent: true } as never);
+    const html = card({
+      name: 'subagent',
+      tool: {
+        ...settled,
+        details: {
+          status: 'done',
+          report: 'Two files.',
+          reasoning: {
+            turns: [
+              {
+                turn: 1,
+                text: 'Start with the tree.\nThe reducer is the second half.',
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('sub-thought-body');
+    expect(html).toContain('The reducer is the second half.');
+    useSubagentExpandStore.setState({ expanded: false });
+  });
+
   it("stays folded for a call that is not a child's run", () => {
     applySubagentExpandConfig({ expandSubagent: true } as never);
     const html = card({

@@ -19,8 +19,8 @@ export interface PiConfig {
   /** Webview-only: render new reasoning blocks expanded. */
   expandThinking: boolean;
   /**
-   * Webview-only: a subagent card stays open after its child finishes (menu: "Uncollapse
-   * subagents"). False folds it, which is how a run that delegated a lot reads.
+   * Webview-only: a subagent card stays open after its child finishes, and the child's thoughts stay readable
+   * inside it (menu: "Uncollapse subagents"). False folds it, which is how a run that delegated a lot reads.
    */
   expandSubagent: boolean;
   /**

@@ -9,7 +9,6 @@ import {
   childCalls,
   countCallRows,
   formatDuration,
-  liveBodyOf,
   readLineRange,
   splitPath,
   summarize,
@@ -326,47 +325,5 @@ describe('changesOf', () => {
     expect(
       changesOf('bash', { command: 'ls', oldText: 'x', newText: 'y' }),
     ).toEqual([]);
-  });
-});
-
-describe('liveBodyOf', () => {
-  const call = (over: Partial<ToolExec>): ToolExec =>
-    ({
-      toolCallId: 'P/1',
-      toolName: 'bash',
-      status: 'running',
-      ...over,
-    }) as ToolExec;
-
-  it('answers for the tools the runtime reports while they run', () => {
-    expect(liveBodyOf(call({ resultText: 'gcc -c foo.c' }))).toEqual({
-      text: 'gcc -c foo.c',
-      grows: true,
-    });
-    expect(
-      liveBodyOf(call({ toolName: 'powershell', resultText: 'Get-Process' })),
-    ).toEqual({ text: 'Get-Process', grows: true });
-  });
-
-  it("says a write's body is complete, because nothing is arriving for it", () => {
-    // pi hands a nested call's arguments over whole at `tool_execution_start` — only a call the model itself issues
-    // streams its arguments — so this body must not grab the scroll or blink a cursor.
-    expect(
-      liveBodyOf(call({ toolName: 'write', args: { content: 'a\nb' } })),
-    ).toEqual({ text: 'a\nb', grows: false });
-  });
-
-  it('stays empty for the ones that report nothing until they return', () => {
-    expect(liveBodyOf(call({ toolName: 'read' }))).toBeNull();
-    // An edit is a two-sided change: half of it is not a text a window can label.
-    expect(
-      liveBodyOf(call({ toolName: 'edit', args: { newText: 'y' } })),
-    ).toBeNull();
-    // A shell that has printed nothing yet has no body either — an empty window is not information.
-    expect(liveBodyOf(call({ resultText: undefined }))).toBeNull();
-    // And a finished call has its real output behind the disclosure, not a window that stopped moving.
-    expect(
-      liveBodyOf(call({ status: 'done', resultText: 'all done' })),
-    ).toBeNull();
   });
 });

@@ -2,8 +2,8 @@ import { create } from 'zustand';
 import type { WebviewConfig } from '../../../shared/protocol';
 
 /**
- * Whether a subagent card keeps its body open after the child finishes (menu: **Uncollapse subagents**,
- * `amulet.expandSubagent`).
+ * Whether a subagent card keeps its body open after the child finishes, with the child's thoughts open inside it
+ * (menu: **Uncollapse subagents**, `amulet.expandSubagent`).
  *
  * Host-owned state like Privacy mode and the line-break rule: the value arrives in the `config` HostMessage and the
  * webview only ever asks the host to write it, so the Settings editor, another surface and this menu stay in
@@ -17,11 +17,11 @@ import type { WebviewConfig } from '../../../shared/protocol';
  * card you stop reading.
  *
  * Unlike `expandThinking`, which lives in the chat store, this is a store of its own: its reader is a tool card, and
- * a card subscribed to the whole chat state repaints on every streamed token — which is precisely what the windows
- * inside it are memoised against.
+ * a card subscribed to the whole chat state repaints on every streamed token — which is what the card's own
+ * memoisation is there to avoid.
  */
 interface SubagentExpandState {
-  /** A finished subagent card opens, and stays open, without being clicked. */
+  /** A finished subagent card opens, and stays open, without being clicked — and so do the thoughts inside it. */
   expanded: boolean;
 }
 
@@ -40,7 +40,8 @@ export function applySubagentExpandConfig(config: WebviewConfig): void {
 }
 
 /**
- * Whether a finished subagent card stays open — the menu checkmark and the card's own default.
+ * Whether a finished subagent card stays open — the menu checkmark, the card's own default, and the default of every
+ * thinking row inside it.
  *
  * Subscribes so a flip repaints an open transcript, then reads the live value: under
  * `useSyncExternalStore` a *server* render answers with the initial state, so a selected value would freeze the
