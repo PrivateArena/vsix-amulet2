@@ -42,27 +42,6 @@ export interface SubagentReasoningTurn {
 }
 
 /**
- * What the card may show as the child's response *right now*: the channel that is producing output and the
- * text it has produced on that channel. The mirror of {@link SubagentStream} reduced to what a render needs —
- * the rate maths reads the raw payload, the card reads this.
- */
-export interface SubagentLive {
-  /** Which of the card's three sections the text belongs to. */
-  channel: 'thinking' | 'text' | 'toolCall';
-  /** The newest part of the response, newlines kept — a window, not a summary. */
-  text: string;
-  /** The child's own turn number, which is what a thinking row prints. */
-  turn: number;
-  /** The tool whose call is being typed, when the channel is `toolCall` and the runtime named it. */
-  tool?: string;
-  /**
-   * The response ended; this is the prose it ended on. A window showing it holds the newest text there is, but nothing
-   * more is coming, so it gets no cursor — and the settled view replaces it the moment the runtime reports the answer.
-   */
-  ended?: true;
-}
-
-/**
  * What the child's model has produced, and the time it spent producing it.
  *
  * pi-subagent sums `usage.output` and the per-response `durationMs` of every response that reported both, so
@@ -102,9 +81,8 @@ export interface SubagentDetailsView {
   generated?: SubagentGenerated;
   /**
    * The response that is streaming *right now* — the live sibling of {@link generated}, part-estimated and
-   * saying so (the mirror and every field are documented in `shared/protocol.ts`). Absent while no response is in
-   * flight, except for the prose a response ended on, which survives labelled {@link SubagentStream.ended} until the
-   * next one writes. Always absent on a settled card: a finished run reports its answer, not a stream.
+   * saying so (the mirror and every field are documented in `shared/protocol.ts`). Absent between responses,
+   * and always absent on a settled card: a finished run has nothing in flight.
    */
   stream?: SubagentStream;
   /**
@@ -202,7 +180,6 @@ function streamOf(value: unknown): SubagentStream | undefined {
   }
   const decodeMs = num(raw.decodeMs);
   const channel = raw.channel;
-  const ended = bool(raw.ended);
   return {
     turn: Math.max(0, turn),
     ms: Math.max(0, ms),
@@ -210,7 +187,6 @@ function streamOf(value: unknown): SubagentStream | undefined {
     chars: Math.max(0, chars),
     outputTokens: Math.max(0, outputTokens),
     estimated,
-    ...(ended === true ? { ended: true } : {}),
     ...(channel === 'thinking' || channel === 'text' || channel === 'toolCall'
       ? { channel }
       : {}),
@@ -403,32 +379,16 @@ export function subagentTokensText(details: SubagentDetailsView): string {
 }
 
 /**
- * Which section of the card the response in flight belongs to, and what it has produced so far.
- *
- * Three rules, all of them consequences of what the payload actually is:
- *
- * - The channel decides the **section**, and the card never guesses a different one: a thought goes to the
- *   Thinking list, a sentence to the report, an argument to the call line. Only one channel is live at a time,
- *   so a card shows one of these and not a stack of stale fragments.
- * - The text keeps its **newlines**. It is a window over a document the model is still writing, and the rows are
- *   what a reader (and the window's own fold note) counts. Collapsing it to one line is what made a long
- *   thought unreadable, which is the reason this function exists.
- * - Nothing is invented: no channel or an empty tail is `null`, which is the card saying "the runtime is not
- *   telling me" instead of showing the previous sample as though it were current.
+ * A stream tail as the card can print it: one line with the whitespace collapsed, clipped from the
+ * **front** when it is still too wide — on a live line the newest characters are the point, and a plain
+ * end-clip (or a CSS ellipsis over the whole tail) would hide exactly those.
  */
-export function subagentLiveStream(
-  stream: SubagentStream | undefined,
-): SubagentLive | null {
-  if (!stream?.channel) return null;
-  const text = stream.tail?.trim();
-  if (!text) return null;
-  return {
-    channel: stream.channel,
-    text,
-    turn: stream.turn,
-    ...(stream.tool ? { tool: stream.tool } : {}),
-    ...(stream.ended ? { ended: true } : {}),
-  };
+export function subagentTailLine(text: string, maxChars = 200): string {
+  const line = oneLine(text);
+  if (!line) return '';
+  return line.length <= maxChars
+    ? line
+    : `…${line.slice(line.length - maxChars)}`;
 }
 
 /**
