@@ -59,6 +59,7 @@ import {
 } from './subagent-calls';
 import { WriteStream, writeLineBadge } from './write-stream';
 import { CommandStream } from './command-stream';
+import { RunningBadge } from './running-badge';
 import { ToolImages } from './tool-images';
 import type { ToolImageRef } from '../../../../shared/protocol';
 import './exec-block-view.scss';
@@ -537,7 +538,7 @@ function ToolBody({
           </pre>
         )}
         {!result && status === 'running' && (
-          <div className="exec-running">{typing ? 'Typing…' : 'Running…'}</div>
+          <RunningBadge text={typing ? 'Typing…' : 'Running…'} />
         )}
       </>
     );
@@ -547,7 +548,7 @@ function ToolBody({
     // unfinished, and a truncated `oldText` is not a deletion. pi defers its own edit
     // preview to `argsComplete` for the same reason: there is no honest diff yet.
     if (typing) {
-      return <div className="exec-running">Writing replacement…</div>;
+      return <RunningBadge text="Writing replacement…" />;
     }
     return (
       <>
@@ -584,7 +585,7 @@ function ToolBody({
       return <pre className="exec-output exec-output-error">{result}</pre>;
     }
     return status === 'running' ? (
-      <div className="exec-running">{typing ? 'Typing…' : 'Reading…'}</div>
+      <RunningBadge text={typing ? 'Typing…' : 'Reading…'} />
     ) : null;
   }
   if (name === 'write' && typeof args.content === 'string') {
@@ -616,7 +617,7 @@ function ToolBody({
           {result}
         </pre>
       ) : status === 'running' ? (
-        <div className="exec-running">{typing ? 'Typing…' : 'Running…'}</div>
+        <RunningBadge text={typing ? 'Typing…' : 'Running…'} />
       ) : null}
     </>
   );

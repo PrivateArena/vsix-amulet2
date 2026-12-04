@@ -1,0 +1,36 @@
+/*
+ * The chip a tool card wears when it has nothing to show yet.
+ *
+ * It hugs the left edge — closer to it than the code above it, which is indented by the body's own
+ * padding — because it is a statement about the card, not another row of its content. Theme
+ * tokens only, like every other surface: this sits on the card body, whose colour comes from the
+ * active theme's editor background.
+ */
+.exec-running {
+  /* `flex` + `fit-content` rather than `inline-flex`: the chip hugs the left edge either way, but
+     an inline box would sit on a text baseline and borrow descender space from a font it does not
+     use. */
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  /* The body above supplies its own bottom padding, so the chip only adds the air of a sibling. */
+  margin: 4px 0 10px 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--amulet-border-subtle);
+  border-radius: var(--amulet-radius-sm);
+  background: var(--amulet-surface-subtle);
+  color: var(--amulet-muted);
+  font-family: var(--amulet-monospace);
+  font-size: var(--amulet-type-code);
+  line-height: var(--amulet-line-code);
+  white-space: nowrap;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sometimes the wait state *is* the body — a `read`, or a third-party call that reports nothing.
+   Then there is no sibling whose padding separates it from the header, so it separates itself. */
+.exec-scroll > .exec-running:first-child {
+  margin-top: 10px;
+}

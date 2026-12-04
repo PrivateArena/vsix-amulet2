@@ -101,6 +101,11 @@ describe('write card while the arguments stream', () => {
     });
     expect(html).toContain('a.ts');
     expect(html).toContain('Writing content…');
+    // A chip, not a line of prose, and the caret it carries is the only proof of life — there
+    // is no streamed row above it to blink.
+    expect(html).toContain('class="exec-running"');
+    expect(html).toContain('exec-stream-caret');
+    expect(html).not.toContain('exec-write-empty');
     expect(html).not.toContain('exec-write-counts');
   });
 
@@ -172,6 +177,8 @@ describe('card while a call is still being typed', () => {
     expect(html).toContain('wc -l tm');
     expect(html).toContain('Typing…');
     expect(html).not.toContain('Running…');
+    // The wait state is a chip of its own, never a line the reader could mistake for output.
+    expect(html).toContain('class="exec-running"');
   });
 
   it('keeps the diff off screen until the replacement is finished', () => {
@@ -196,6 +203,66 @@ describe('card while a call is still being typed', () => {
   it('offers no half-typed value to the copy button', () => {
     const html = card({ name: 'write', partialArgs: STREAMED });
     expect(html).not.toContain('Copy the path');
+  });
+});
+
+describe('wait state of a card with nothing to show', () => {
+  /** One card per wait state, each with an empty body. */
+  const waiting = (props: Parameters<typeof ExecBlock>[0]) =>
+    card(props).match(/class="exec-running"[^<]*<?/)?.[0] ?? '';
+
+  it('badges every placeholder instead of printing it as prose', () => {
+    // Bare text under a block of code reads as output the tool produced, which is the bug.
+    const cases: Array<[string, Parameters<typeof ExecBlock>[0], string]> = [
+      [
+        'bash typing',
+        { name: 'bash', partialArgs: '{"command":"wc' },
+        'Typing…',
+      ],
+      [
+        'bash running',
+        {
+          name: 'bash',
+          args: { command: 'make world' },
+          tool: {
+            toolCallId: 'b1',
+            toolName: 'bash',
+            args: { command: 'make world' },
+            status: 'running',
+            startedAt: Date.now(),
+          },
+        },
+        'Running…',
+      ],
+      [
+        'read running',
+        {
+          name: 'read',
+          args: { path: 'a.ts' },
+          tool: {
+            toolCallId: 'r1',
+            toolName: 'read',
+            args: { path: 'a.ts' },
+            status: 'running',
+            startedAt: Date.now(),
+          },
+        },
+        'Reading…',
+      ],
+      [
+        'edit typing',
+        { name: 'edit', partialArgs: '{"path":"a' },
+        'Writing replacement…',
+      ],
+      ['a tool nobody special-cases', { name: 'grep' }, 'Running…'],
+    ];
+    for (const [what, props, text] of cases) {
+      const html = card(props);
+      expect(html, what).toContain(text);
+      // The chip is the only thing carrying the sentence — no loose `div` of body text.
+      expect(waiting(props), what).toContain(text);
+      expect(html.match(/class="exec-running"/g), what).toHaveLength(1);
+    }
   });
 });
 

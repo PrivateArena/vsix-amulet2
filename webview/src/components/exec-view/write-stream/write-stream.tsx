@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { StreamWindow } from '../stream-window';
+import { RunningBadge } from '../running-badge';
 import './write-stream.scss';
 
 /** Rows in the window: what the card's body box holds at the card's code line-height. */
@@ -38,10 +39,12 @@ export const WriteStream = memo(function WriteStream({
       rowClassName="patch-line patch-line-add exec-write-line"
       rowPrefix={'+ '}
       emptyRow={
-        <div className="exec-write-empty">
-          {streaming ? 'Writing content…' : 'Empty file'}
-          {streaming && <span className="exec-stream-caret" aria-hidden />}
-        </div>
+        streaming ? (
+          /* Nothing has arrived yet, so the caret inside the chip is the only proof of life. */
+          <RunningBadge text="Writing content…" caret />
+        ) : (
+          <div className="exec-write-empty">Empty file</div>
+        )
       }
     />
   );
