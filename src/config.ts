@@ -19,6 +19,11 @@ export interface PiConfig {
   /** Webview-only: render new reasoning blocks expanded. */
   expandThinking: boolean;
   /**
+   * Webview-only: a subagent card stays open after its child finishes (menu: "Uncollapse
+   * subagents"). False folds it, which is how a run that delegated a lot reads.
+   */
+  expandSubagent: boolean;
+  /**
    * Webview-only: a single newline in a message paints as a line break (menu: "Line
    * breaks"). False is the strict Markdown reading, where a soft newline is whitespace.
    */
@@ -74,6 +79,7 @@ export function readConfig(): PiConfig {
     autoCompact: get<boolean>('autoCompact', true),
     autoRetry: get<boolean>('autoRetry', true),
     expandThinking: get<boolean>('expandThinking', false),
+    expandSubagent: get<boolean>('expandSubagent', false),
     preserveLineBreaks: get<boolean>('preserveLineBreaks', true),
     privacyMode: get<boolean>('privacyMode', false),
     privacyRules: get<PrivacyRule[]>('privacyRules', []),
@@ -190,11 +196,17 @@ function privacyPayload(declaredRules: PrivacyRule[]): PrivacyPayload {
 
 /** The subset of settings the webview renders. */
 export function webviewConfig(): WebviewConfig {
-  const { expandThinking, privacyMode, privacyRules, preserveLineBreaks } =
-    readConfig();
+  const {
+    expandThinking,
+    expandSubagent,
+    privacyMode,
+    privacyRules,
+    preserveLineBreaks,
+  } = readConfig();
   const { rules, issues } = privacyPayload(privacyRules);
   return {
     expandThinking,
+    expandSubagent,
     privacyMode,
     preserveLineBreaks,
     reducedMotion: streamSettings().reducedMotion,
@@ -210,6 +222,9 @@ export function webviewConfig(): WebviewConfig {
 
 /** Config key behind the webview's "Uncollapse thinking" toggle. */
 export const EXPAND_THINKING_KEY = `${SECTION}.expandThinking`;
+
+/** Config key behind the webview's "Uncollapse subagents" toggle. */
+export const EXPAND_SUBAGENT_KEY = `${SECTION}.expandSubagent`;
 
 /** Config keys behind the "Privacy mode" toggle and its rules. */
 export const PRIVACY_KEYS = [
@@ -243,6 +258,13 @@ export async function setExpandThinking(enabled: boolean): Promise<void> {
   await vscode.workspace
     .getConfiguration(SECTION)
     .update('expandThinking', enabled, vscode.ConfigurationTarget.Global);
+}
+
+/** Persist {@link PiConfig.expandSubagent} so the preference survives reloads. */
+export async function setExpandSubagent(enabled: boolean): Promise<void> {
+  await vscode.workspace
+    .getConfiguration(SECTION)
+    .update('expandSubagent', enabled, vscode.ConfigurationTarget.Global);
 }
 
 /** Persist {@link PiConfig.privacyMode} so the preference survives reloads. */

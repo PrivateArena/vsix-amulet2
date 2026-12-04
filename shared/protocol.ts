@@ -170,8 +170,15 @@ export interface SubagentStream {
   channel?: 'thinking' | 'text' | 'toolCall';
   /** Only while `channel === 'toolCall'`: the tool whose call arguments are being streamed. */
   tool?: string;
-  /** The newest ≤ 400 characters on that channel (ellipsis-prefixed when clipped). */
+  /** The newest characters on that channel, clipped to the producer's page budget (`STREAM_PREVIEW_CHARS`). */
   tail?: string;
+  /**
+   * The response this sample describes has ended; this is the prose it ended on, kept until the next response writes
+   * characters of its own. Set because a cursor belongs to text that can still change — and because a child's answer
+   * often finishes between two progress events, so the last page is the only thing left to show (`end()` in
+   * `pi-subagent/streaming.ts`).
+   */
+  ended?: true;
 }
 
 /**
@@ -1008,6 +1015,8 @@ export type WebviewMessage =
   | { type: 'setAutoCompaction'; enabled: boolean }
   /** Persist the "Uncollapse thinking" preference (`amulet.expandThinking`). */
   | { type: 'setExpandThinking'; enabled: boolean }
+  /** Persist the "Uncollapse subagents" preference (`amulet.expandSubagent`). */
+  | { type: 'setExpandSubagent'; enabled: boolean }
   /** Persist the "Privacy mode" preference (`amulet.privacyMode`). */
   | { type: 'setPrivacyMode'; enabled: boolean }
   /** Persist the "Line breaks" preference (`amulet.preserveLineBreaks`). */
@@ -1461,6 +1470,12 @@ export interface McpOpResult {
 export interface WebviewConfig {
   /** Render reasoning blocks expanded unless the user overrode one locally. */
   expandThinking: boolean;
+  /**
+   * A subagent card keeps its body open after the child finishes (menu: **Uncollapse subagents**,
+   * `amulet.expandSubagent`). Rendering only: the run, the session file and the child's report are the same bytes
+   * either way — one click decides whether you have to ask to read them.
+   */
+  expandSubagent: boolean;
   /** The chat-view censoring switch (menu: **Privacy mode**, `amulet.privacyMode`). */
   privacyMode: boolean;
   /**

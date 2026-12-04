@@ -7,14 +7,19 @@
 /* The live command list scrolls on its own so the report stays reachable
    inside the card's own scroll area. Unlike the streaming write body it keeps the browser's
    scroll anchoring: rows are only ever appended here, and when a row above the reader expands
-   (a result opened), anchoring is what keeps their place. */
+   (a result opened), anchoring is what keeps their place. Tall enough to hold a row's live body —
+   the newest thing the child did is the part worth seeing without a scroll. */
 .sub-call-list {
   display: block;
   margin: 0;
   padding: 4px 0;
-  max-height: 220px;
+  max-height: min(320px, 45vh);
   overflow-y: auto;
   overscroll-behavior: auto;
+  /* A live window grows *inside* the newest row and a finished one collapses to a disclosure, and this list is the
+     scroller under it. Without this the browser's own anchor correction arrives as a scroll event the follow cannot
+     recognise as its own, mid-run, and the grip silently lets go of a child the reader was still watching. */
+  overflow-anchor: none;
   list-style: none;
 }
 
@@ -89,14 +94,33 @@
   white-space: nowrap;
 }
 
-/* Ellipsized by CSS only — the full command lives in the hover tooltip. */
+/* The target, in the two halves the card header uses: a flex row whose directory gives way first, so a squeezed
+   nested row loses the front of a long path and not the file name that identifies the call. */
 .sub-call-cmd {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--amulet-fg);
+}
+
+.sub-call-dir,
+.sub-call-file {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--amulet-fg);
+}
+
+.sub-call-dir {
+  flex-shrink: 2;
+}
+
+/* A row whose tool reports no value prints an em-dash, and the name and the time are middle-aligned to that box,
+   so the dash shrinks back onto the line. */
+.sub-call-cmd.is-empty {
+  font-size: smaller;
 }
 
 .exec-content .sub-call-cmd {
@@ -176,18 +200,90 @@
   font-style: italic;
 }
 
-/* The line the child is writing this second: the call it is typing (`calling bash: {"comma…`), or the
-   report sentence arriving before it settles. One line, newest characters first — the card clipped the
-   tail from the FRONT in JS (`subagentTailLine`), so what the CSS ellipsis may hide here is only the
-   part the JS clip already decided was old. */
-.sub-call-live,
-.sub-report-preview {
-  padding: 4px 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* A response the child is still writing, shown as the page of rows it actually is rather than as one
+   ellipsized line: the runtime ships a tail of the block, the card windows it to rows and keeps the newest
+   row in view. The two typefaces are the two things a card is asked to read here — prose (a thought, the
+   report) and code (a call's arguments, a shell's output). */
+.sub-stream {
+  box-sizing: border-box;
+  margin: 2px 12px 6px;
+  padding: 5px 9px;
+  max-height: 9.5em;
+  overflow-y: auto;
+  overscroll-behavior: auto;
+  /* The follow writes `scrollTop`; scroll anchoring writes it too when the window slides rows off the top,
+     and the browser's own adjustment reads to the follow as the reader having scrolled away. */
+  overflow-anchor: none;
+  border: 1px solid var(--amulet-block-divider);
+  border-radius: var(--amulet-radius-sm);
+  background: var(--amulet-tool-content-surface);
+  color: var(--amulet-fg);
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+/* The rows are the window, so a long line wraps rather than hiding the newest characters behind a scroll. */
+.sub-stream-line {
+  min-height: 1em;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sub-stream.is-code .sub-stream-line {
+  font-family: var(--amulet-monospace);
+}
+
+/* Prose is the box's own face, so this rule says nothing new about the pixels and everything about the intent: the
+   class is how a reader and a test tell which face a given window asked for. */
+.sub-stream.is-prose {
+  font-family: inherit;
+}
+
+/* The sentence is still being written, so its label is provisional in the one way the card can say so. */
+.sub-agent-report.is-live .sub-agent-report-label {
   color: var(--amulet-fg-muted);
   font-style: italic;
+}
+
+/* A window that belongs to a row lines up with that row's output block, and so does a thought's. */
+.sub-call .sub-stream,
+.sub-thought .sub-stream {
+  margin-left: 41px;
+}
+
+/* The report block carries the card's gutter already; a window inside it does not add a second one. It is also the
+   taller box: `REPORT_WINDOW_LINES` rows of the answer, not a screenful of a thought. */
+.sub-agent-report .sub-stream {
+  margin-right: 0;
+  margin-left: 0;
+  max-height: 15.5em;
+}
+
+/* A live window of its own: the label the runtime's channel decided on, then the text under it. */
+.sub-stream-block {
+  margin-top: 4px;
+}
+
+.sub-stream-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 0;
+  color: var(--amulet-fg-muted);
+  font-style: italic;
+}
+
+/* The change a file call made, in the row's own indent. Capped like the row's output: a child that rewrites
+   a whole component must not push the rest of the card out of the conversation. The patch paints its own
+   surface and its own removed/added palette, so this box only frames and scrolls. */
+.sub-call-patch {
+  box-sizing: border-box;
+  margin: 0 12px 6px 41px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--amulet-block-divider);
+  border-radius: var(--amulet-radius-sm);
+  font-size: 0.92em;
 }
 
 .sub-call-note {
@@ -224,8 +320,10 @@
   display: block;
   margin: 0;
   padding: 2px 0;
-  max-height: 180px;
+  max-height: min(260px, 40vh);
   overflow-y: auto;
+  /* The live thought is a window that grows inside this list, exactly as a running call grows inside `.sub-call-list`. */
+  overflow-anchor: none;
   list-style: none;
 }
 
@@ -259,10 +357,14 @@
   white-space: pre-wrap;
 }
 
-/* The thought still being thought: the stream tail of the response in flight. It reads like the
-   settled rows, but in the muted tier — it is the one line on this card that will still change. */
-.sub-thought.is-live .sub-thought-preview {
-  color: var(--amulet-fg-muted);
+/* The thought still being thought: the stream tail of the response in flight, in an open window rather than
+   behind a click — it is the one thing on this card that will still change, and the reader is watching it. */
+.sub-thought.is-live > .sub-thought-row .sub-call-name {
+  color: var(--amulet-fg);
+}
+
+.sub-thought.is-live > .sub-thought-row .sub-thought-preview {
+  color: var(--amulet-fg-faint);
 }
 
 .sub-agent-report-label {

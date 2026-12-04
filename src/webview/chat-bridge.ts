@@ -42,6 +42,7 @@ import {
   type PromptResourceResult,
 } from '../prompts/prompt-resource';
 import {
+  EXPAND_SUBAGENT_KEY,
   EXPAND_THINKING_KEY,
   PRIVACY_KEYS,
   PRESERVE_LINE_BREAKS_KEY,
@@ -51,6 +52,7 @@ import {
   THINKING_LEVEL_KEY,
   affectsSetting,
   readConfig,
+  setExpandSubagent,
   setExpandThinking,
   setNotifyClickToFocus,
   setNotifySticky,
@@ -325,6 +327,7 @@ export class ChatBridge implements vscode.Disposable {
     const configSub = vscode.workspace.onDidChangeConfiguration((e) => {
       if (
         affectsSetting(e, EXPAND_THINKING_KEY) ||
+        affectsSetting(e, EXPAND_SUBAGENT_KEY) ||
         affectsSetting(e, PRESERVE_LINE_BREAKS_KEY) ||
         affectsSetting(e, REDUCED_MOTION_KEY) ||
         affectsSetting(e, NOTIFY_STICKY_KEY) ||
@@ -789,6 +792,12 @@ export class ChatBridge implements vscode.Disposable {
           // Purely a webview rendering preference; `config` is echoed back so the
           // UI reflects the write even if the change event is suppressed.
           await setExpandThinking(message.enabled);
+          this.postConfig();
+          return;
+        case 'setExpandSubagent':
+          // The same route as its sibling above: a rendering preference, written to `amulet.*` and echoed
+          // straight back, never a reason to restart the child or to touch the session.
+          await setExpandSubagent(message.enabled);
           this.postConfig();
           return;
         case 'setPrivacyMode':

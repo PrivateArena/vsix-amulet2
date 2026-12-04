@@ -19,6 +19,7 @@ import {
   useContextSurgeryStore,
 } from '../../stores/context-surgery-store';
 import { usePrivacyMode, useRedact } from '../../stores/privacy-store';
+import { useExpandSubagent } from '../../stores/subagent-expand-store';
 import { PatchView } from '../patch-view';
 import { CodeBlock } from '../code-block';
 import { CtxMenu, type ContextMenuItem } from '../ui/ctx-menu';
@@ -35,7 +36,9 @@ import {
   TOOL_ICONS,
   TOOL_LABELS,
   asRecord,
+  changesOf,
   childCalls,
+  editsOf,
   oneLine,
   splitPath,
   statusClass,
@@ -76,23 +79,6 @@ interface ToolCallViewProps {
    * made through `ctx.executeTool()` — subagent commands, codemode calls.
    */
   tools?: Record<string, ToolExec>;
-}
-
-function extractEdits(
-  args: Record<string, unknown>,
-): { oldText: string; newText: string }[] {
-  if (Array.isArray(args.edits)) {
-    return (args.edits as any[])
-      .filter((e) => e && typeof e === 'object')
-      .map((e) => ({
-        oldText: String(e.oldText ?? ''),
-        newText: String(e.newText ?? ''),
-      }));
-  }
-  if (typeof args.oldText === 'string' && typeof args.newText === 'string') {
-    return [{ oldText: args.oldText, newText: args.newText }];
-  }
-  return [];
 }
 
 interface NestedView {
@@ -251,6 +237,7 @@ function ExecBlockView({
   // recovered from the streamed JSON buffer, and `typing` is the matching state of that
   // same frame. Once the runtime reports the call, its parsed arguments take over.
   const { args: streamedArgs, typing } = useStreamingToolArgs(partialArgs);
+  const expandSubagent = useExpandSubagent();
   const redact = useRedact();
   const effectiveArgs = asRecord(tool?.args ?? args ?? streamedArgs);
   const status: ToolStatus = tool?.status ?? 'running';
@@ -299,7 +286,12 @@ function ExecBlockView({
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(
     null,
   );
-  const defaultExpanded = status !== 'done' || isError;
+  // A finished call folds, because the transcript is the parent's conversation and a child's report is its appendix.
+  // The one exception is the opt-in (`amulet.expandSubagent`, menu: **Uncollapse subagents**): a run that delegated
+  // work should not ask the reader to open every card it left behind. A click on a header overrides either reading,
+  // which is what `expandedOverride` is for.
+  const defaultExpanded =
+    status !== 'done' || isError || (!!subagent && expandSubagent);
   const expanded = expandedOverride ?? defaultExpanded;
   const now = useTickingClock(live);
   const { copied, copy } = useCopyFeedback();
@@ -560,7 +552,7 @@ function ToolBody({
     return (
       <>
         <div className="exec-edit">
-          <PatchView edits={extractEdits(args)} />
+          <PatchView edits={editsOf(args)} />
         </div>
         {isError && result && (
           <pre className="exec-output exec-output-error">{result}</pre>
@@ -605,7 +597,7 @@ function ToolBody({
     return (
       <>
         <div className="exec-write">
-          <PatchView edits={[{ oldText: '', newText: args.content }]} />
+          <PatchView edits={changesOf(name, args)} />
         </div>
         {isError && result && (
           <pre className="exec-output exec-output-error">{result}</pre>

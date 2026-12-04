@@ -8,6 +8,7 @@ import {
 
 const config = (over: Partial<WebviewConfig> = {}): WebviewConfig => ({
   expandThinking: false,
+  expandSubagent: false,
   preserveLineBreaks: true,
   reducedMotion: false,
   notifySticky: false,

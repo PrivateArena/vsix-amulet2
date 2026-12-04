@@ -63,6 +63,7 @@ describe('reducer — host state messages', () => {
           type: 'config',
           config: {
             expandThinking: false,
+            expandSubagent: false,
             preserveLineBreaks: true,
             reducedMotion: false,
             notifySticky: false,

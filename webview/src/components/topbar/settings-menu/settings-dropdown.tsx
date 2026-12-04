@@ -21,6 +21,7 @@ import { actions } from '../../../apis/actions';
 import { useChatState } from '../../../contexts/chat-context';
 import { usePrivacyMode, usePrivacyStore } from '../../../stores/privacy-store';
 import { useLineBreaks } from '../../../stores/line-breaks-store';
+import { useExpandSubagent } from '../../../stores/subagent-expand-store';
 import { useReducedMotion } from '../../../stores/reduced-motion-store';
 import {
   useNotifyClickToFocus,
@@ -34,6 +35,7 @@ const REPO_URL = 'https://github.com/gunir/vsix-amulet2';
 
 export function SettingsMenu() {
   const { session, expandThinking } = useChatState();
+  const expandSubagent = useExpandSubagent();
   const privacyMode = usePrivacyMode();
   /** `amulet.preserveLineBreaks` — how the author's newlines are painted. */
   const lineBreaks = useLineBreaks();
@@ -106,6 +108,15 @@ export function SettingsMenu() {
       onSelect: () => actions.setExpandThinking(!expandThinking),
       kind: 'toggle',
       checked: expandThinking,
+    },
+    {
+      // A finished child's report is the run's answer, and a card that folded it shut makes the reader click for it.
+      // Which of those two is the nuisance depends on how much the run delegated, so the choice is the human's.
+      label: 'Uncollapse subagents',
+      icon: LuChevronsUpDown,
+      onSelect: () => actions.setExpandSubagent(!expandSubagent),
+      kind: 'toggle',
+      checked: expandSubagent,
     },
     {
       label: 'Line breaks',

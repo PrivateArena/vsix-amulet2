@@ -9,9 +9,22 @@ import {
   subagentMetaLine,
   subagentPrompt,
   subagentStatusOf,
-  subagentTailLine,
+  subagentLiveStream,
   subagentTokensText,
+  type SubagentStream,
 } from './subagent-details';
+
+/** A stream sample the reader may accept: the five fields `streamOf` insists on, plus whatever a case adds. */
+function stream(over: Partial<SubagentStream> = {}): SubagentStream {
+  return {
+    turn: 1,
+    ms: 1_000,
+    chars: 40,
+    outputTokens: 10,
+    estimated: true,
+    ...over,
+  };
+}
 
 describe('readSubagentDetails', () => {
   it('returns null for payloads that are not a subagent report', () => {
@@ -344,19 +357,78 @@ describe('subagentTokensText', () => {
   });
 });
 
-describe('subagentTailLine', () => {
-  it('collapses the tail to one line', () => {
-    expect(subagentTailLine('so the bug\n  is in the reducer')).toBe(
-      'so the bug is in the reducer',
-    );
+describe('subagentLiveStream', () => {
+  it('names no section for a payload that names no channel', () => {
+    expect(subagentLiveStream(undefined)).toBeNull();
+    // A sample from a runtime that had not decided what it was writing yet: the card shows the settled
+    // sections it was told about rather than dressing up the previous sample as the current one.
+    expect(subagentLiveStream(stream())).toBeNull();
+    expect(
+      subagentLiveStream(stream({ channel: 'thinking', tail: '   ' })),
+    ).toBeNull();
   });
 
-  it('clips from the front, because the newest characters are the point', () => {
-    const tail = `${'old '.repeat(60)}newest`;
-    const line = subagentTailLine(tail, 40);
-    expect(line.startsWith('…')).toBe(true);
-    expect(line.endsWith('newest')).toBe(true);
-    expect(line.length).toBe(41); // ellipsis + the last 40 characters
+  it('keeps the newlines the runtime sent, because a window reads rows', () => {
+    const live = subagentLiveStream(
+      stream({ channel: 'thinking', tail: 'first thought\nsecond thought' }),
+    );
+    // The old reader collapsed this to `first thought second thought` and ellipsized the end, which is how a
+    // paragraph arriving a second at a time became one unreadable line.
+    expect(live?.text).toBe('first thought\nsecond thought');
+    expect(live?.channel).toBe('thinking');
+  });
+
+  it('trims the padding and keeps the tail', () => {
+    const live = subagentLiveStream(
+      stream({ channel: 'text', tail: '\n  the build is green  \n' }),
+    );
+    expect(live?.text).toBe('the build is green');
+  });
+
+  it('carries the flag that says the response is over', () => {
+    // Prose survives its response (the child's answer usually lands between two progress events), and the card has
+    // to know no further characters are coming — that is the difference between a cursor and a period.
+    expect(
+      subagentLiveStream(
+        stream({ channel: 'text', tail: 'the report ends here', ended: true }),
+      ),
+    ).toMatchObject({ text: 'the report ends here', ended: true });
+    expect(
+      subagentLiveStream(stream({ channel: 'text', tail: 'still arriving' }))
+        ?.ended,
+    ).toBeUndefined();
+  });
+
+  it('refuses an ended flag that is not one', () => {
+    // `ended: 'yes'` is not a fact about the response, and a cursor is not worth a guess on it.
+    const view = readSubagentDetails({
+      report: 'x',
+      stream: {
+        turn: 2,
+        ms: 1_000,
+        chars: 40,
+        outputTokens: 10,
+        estimated: false,
+        channel: 'text',
+        tail: 'a sentence',
+        ended: 'yes',
+      },
+    });
+    expect(view?.stream?.tail).toBe('a sentence');
+    expect(view?.stream?.ended).toBeUndefined();
+  });
+
+  it('carries the tool the payload named and never one it did not', () => {
+    expect(
+      subagentLiveStream(
+        stream({ channel: 'toolCall', turn: 4, tail: '{"comm', tool: 'bash' }),
+      ),
+    ).toEqual({ channel: 'toolCall', text: '{"comm', turn: 4, tool: 'bash' });
+    const unnamed = subagentLiveStream(
+      stream({ channel: 'toolCall', tail: '{"pat' }),
+    );
+    // `calling undefined` is the failure this refuses: the card says "writing a call" instead.
+    expect(unnamed && 'tool' in unnamed).toBe(false);
   });
 });
 

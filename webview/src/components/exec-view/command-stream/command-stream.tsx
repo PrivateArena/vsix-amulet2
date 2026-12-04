@@ -1,6 +1,5 @@
 import { memo } from 'react';
-import { useStickToBottom } from '../../../hooks/use-stick-to-bottom';
-import { buildStreamTail } from '../stream-tail';
+import { StreamWindow } from '../stream-window';
 import './command-stream.scss';
 
 /**
@@ -34,33 +33,16 @@ export interface CommandStreamProps {
 export const CommandStream = memo(function CommandStream({
   command,
 }: CommandStreamProps) {
-  const tail = buildStreamTail(command, COMMAND_TAIL_LINES);
-  // Follow the body while it types in, and hand the scroll back the moment the reader looks at an
-  // earlier part of it. The revision counts characters, not rendered rows: a long line grows below
-  // the fold too, and the caret must not leave the screen.
-  const stick = useStickToBottom<HTMLDivElement>(command.length);
-  const rows = tail.lines.length ? tail.lines : [''];
-  const lastIndex = rows.length - 1;
-
+  // The command is still being typed, which is the only time this surface is mounted — so the cursor and the grip are
+  // both earned, and the whole text has arrived is a state the card renders as a finished command instead.
   return (
-    <div className="exec-cmd-stream" ref={stick.ref} onScroll={stick.onScroll}>
-      {tail.skipped > 0 && (
-        <div className="exec-stream-fold">
-          {`… ${tail.skipped} earlier ${tail.skipped === 1 ? 'line' : 'lines'} …`}
-        </div>
-      )}
-      {rows.map((line, i) => (
-        /*
-         * Keyed by the visible row, not by the line's number in the command: the window slides
-         * rows off the top as others arrive below, and numbering the rows then re-keys every one
-         * of them — the whole body torn down and rebuilt to change a window full of text, and
-         * the box's horizontal position, where the reader left the long lines, with it.
-         */
-        <div key={i} className="exec-cmd-line">
-          {tail.skipped === 0 ? `$ ${line}` : line}
-          {i === lastIndex && <span className="exec-stream-caret" aria-hidden />}
-        </div>
-      ))}
-    </div>
+    <StreamWindow
+      text={command}
+      maxLines={COMMAND_TAIL_LINES}
+      growing
+      className="exec-cmd-stream"
+      rowClassName="exec-cmd-line"
+      firstRowPrefix="$ "
+    />
   );
 });

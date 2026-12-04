@@ -14,6 +14,7 @@ const config = (binaryPath: string): PiConfig => ({
   autoCompact: true,
   autoRetry: true,
   expandThinking: false,
+  expandSubagent: false,
   preserveLineBreaks: true,
   privacyMode: false,
   privacyRules: [],

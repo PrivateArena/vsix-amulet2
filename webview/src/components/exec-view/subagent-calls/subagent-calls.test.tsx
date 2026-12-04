@@ -15,7 +15,15 @@ const { chat } = vi.hoisted(() => ({
     tools: {},
   } as unknown as Record<string, unknown>,
 }));
-vi.mock('../../contexts/chat-context', () => ({
+// A running row carries the Stop controls, which read the shared chat state — and this suite has no provider. The
+// specifier has to be the one the card actually imports. The file used to mock `'../../contexts/chat-context'`, which
+// from this folder is a path that does not exist: the mock never applied, and `useChatState` throws outside a provider
+// (`chat-context.tsx:22`) — which is why no test here had ever rendered a *running* nested row.
+//
+// What this file cannot see: `renderToStaticMarkup` never runs a layout effect, so no test here observes
+// `useStickToBottom` — which window is followed, and which is left at its head, is the business of
+// `use-stick-to-bottom.test.ts` and of an F5 pass, not of these strings.
+vi.mock('../../../contexts/chat-context', () => ({
   useChatState: () => chat,
   useChatDispatch: () => () => {},
   useReady: () => true,
@@ -55,6 +63,42 @@ function body(props: Parameters<typeof SubagentCalls>[0]): string {
 describe('subagent card body', () => {
   beforeEach(() => {
     Object.assign(chat, { streaming: false, bridge: { available: false } });
+  });
+
+  it('keeps the file name when the path does not fit', () => {
+    // A nested row is one line wide, and a long absolute path is wider than the row. The directory is the half
+    // that gives way (the same rule the card header uses), so the reader still sees WHICH file was opened — and
+    // the line window travels with the name, because that is the half that survives.
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running' },
+      tools: {},
+      calls: [
+        nested({
+          toolName: 'read',
+          args: {
+            path: '/home/me/project/webview/src/components/store.ts',
+            offset: 10,
+            limit: 5,
+          },
+        }),
+      ],
+    });
+    expect(html).toContain(
+      'class="sub-call-dir">/home/me/project/webview/src/components<',
+    );
+    expect(html).toContain('class="sub-call-file">/store.ts:10-14<');
+    // A command is not a path, so nothing is split in the middle of a shell line.
+    const shell = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running' },
+      tools: {},
+      calls: [nested({ toolName: 'bash', args: { command: 'ls -a | head' } })],
+    });
+    expect(shell).not.toContain('sub-call-dir');
+    expect(shell).toContain('class="sub-call-file">ls -a | head<');
   });
 
   it('gives every nested call its own copy control', () => {
@@ -231,7 +275,7 @@ describe('subagent card body', () => {
           outputTokens: 70,
           estimated: true,
           channel: 'thinking',
-          tail: '…so the bug is in the reducer',
+          tail: '…so the bug is in the reducer,\nnot in the wire format.',
         },
       },
       calls: [],
@@ -241,11 +285,47 @@ describe('subagent card body', () => {
     // never a row among the calls, which are anchored by ids a thought does not have.
     expect(html).toContain('Turn 1');
     expect(html).toContain('Turn 2');
-    expect(html).toContain('so the bug is in the reducer');
     expect(html).toContain('is-live');
+    // And the thought is a window of rows, not one clipped line: what the model wrote on two lines is on
+    // two lines, which is the whole reason this section can be read while it is still arriving.
+    expect(html).toContain('so the bug is in the reducer,');
+    expect(html).toContain('not in the wire format.');
+    expect(html.match(/class="sub-stream-line"/g)).toHaveLength(2);
+    expect(html).toContain('exec-stream-caret');
   });
 
-  it('prints the call being typed as a live line, with the tool it names', () => {
+  it('folds the rows a box cannot hold and says how many', () => {
+    const tail = Array.from(
+      { length: 40 },
+      (_, i) => `thought number ${i}`,
+    ).join('\n');
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        stream: {
+          turn: 3,
+          ms: 5_000,
+          chars: 900,
+          outputTokens: 200,
+          estimated: true,
+          channel: 'thinking',
+          tail,
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    // Bounded DOM per progress tick, whatever the length of the answer — and the window is the *box*, so what is
+    // above it is counted by the fold note rather than hidden behind an inner scrollbar.
+    expect(html.match(/class="sub-stream-line"/g)).toHaveLength(6);
+    expect(html).toContain('34 earlier lines');
+    expect(html).toContain('thought number 39');
+    expect(html).not.toContain('>thought number 0<');
+  });
+
+  it('prints the call being typed as a live window, with the tool it names', () => {
     const withTool = body({
       toolCallId: 'P',
       status: 'running',
@@ -261,15 +341,18 @@ describe('subagent card body', () => {
           estimated: true,
           channel: 'toolCall',
           tool: 'bash',
-          tail: '{"command": "grep -rn',
+          tail: '{"command": "grep -rn reducer webview/src',
         },
       },
       calls: [],
       tools: {},
     });
-    expect(withTool).toContain('calling bash:');
-    expect(withTool).toContain('grep -rn');
-    expect(withTool).toContain('sub-call-live');
+    expect(withTool).toContain('calling bash');
+    expect(withTool).toContain('sub-stream-head');
+    // The argument text a reader needs is the end of what has been typed, so it is a window, set in the
+    // code face — the same choice the card makes for a shell command of its own.
+    expect(withTool).toContain('sub-stream is-code');
+    expect(withTool).toContain('grep -rn reducer webview/src');
     // No name reported: the card says what it can and invents no tool.
     const noTool = body({
       toolCallId: 'P',
@@ -290,11 +373,39 @@ describe('subagent card body', () => {
       calls: [],
       tools: {},
     });
-    expect(noTool).toContain('writing a call:');
+    expect(noTool).toContain('writing a call');
     expect(noTool).not.toContain('calling undefined');
   });
 
-  it('previews the running report from the text channel', () => {
+  it('keeps the page a finished response ended on, without a cursor', () => {
+    // A child's answer usually lands between two progress events, and the runtime keeps the prose it ended on for
+    // exactly that gap. The card still shows it — but nothing more is coming, so a blinking caret would lie.
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        stream: {
+          turn: 3,
+          ms: 9_000,
+          decodeMs: 7_000,
+          chars: 900,
+          outputTokens: 210,
+          estimated: false,
+          channel: 'text',
+          tail: 'the tests pass,\nthe build is green',
+          ended: true,
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).toContain('the build is green');
+    expect(html).toContain('sub-stream-line');
+    expect(html).not.toContain('exec-stream-caret');
+  });
+
+  it('writes the running report into a window, not a preview line', () => {
     const html = body({
       toolCallId: 'P',
       status: 'running',
@@ -309,14 +420,22 @@ describe('subagent card body', () => {
           outputTokens: 150,
           estimated: false,
           channel: 'text',
-          tail: 'The build is green; two files changed.',
+          tail: 'The build is green; two files changed.\nThe meter now divides decode time.',
         },
       },
       calls: [],
       tools: {},
     });
-    expect(html).toContain('sub-report-preview');
-    expect(html).toContain('The build is green; two files changed.');
+    expect(html).toContain('sub-agent-report is-live');
+    expect(html).toContain('sub-stream');
+    // The report is prose, so it is set in the card's own face — and every line the runtime sent is a row.
+    expect(html).toContain('sub-stream is-prose');
+    expect(html).toContain('The meter now divides decode time.');
+    expect(html).not.toContain('sub-report-preview');
+    // The label belongs to what the run is doing, not to which channel last had characters: a sentence in the middle
+    // of a run survives its response, and calling it the Report would promise the answer before there is one.
+    expect(html).toContain('>Writing<');
+    expect(html).not.toContain('>Report<');
   });
 
   it('keeps a settled card off the stream, even one that arrived stale', () => {
@@ -342,6 +461,87 @@ describe('subagent card body', () => {
     });
     expect(html).not.toContain('is-live');
     expect(html).not.toContain('still writing');
+  });
+
+  it('shows the output a running shell call is producing', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running', phase: 'calling', activity: 'bash' },
+      calls: [
+        nested({
+          toolCallId: 'P/1',
+          status: 'running',
+          resultText:
+            'gcc -c foo.c\ngcc -c bar.c\nld -o world foo.o bar.o\nmake: nothing to be done',
+        }),
+      ],
+      tools: {},
+    });
+    // The reading fix: the command's own output is on the screen while the call runs, not one line of
+    // command and a click. The row is a window over the arriving text, newest line last.
+    expect(html).toContain('sub-stream');
+    expect(html).toContain('ld -o world foo.o bar.o');
+    expect(html).toContain('make: nothing to be done');
+    expect(html.match(/class="sub-stream-line"/g)).toHaveLength(4);
+  });
+
+  it('shows the file a running write is putting on disk', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running', phase: 'calling', activity: 'write' },
+      calls: [
+        nested({
+          toolCallId: 'P/1',
+          toolName: 'write',
+          status: 'running',
+          args: {
+            path: '/src/app.ts',
+            content: 'export const a = 1;\nexport const b = 2;',
+          },
+        }),
+      ],
+      tools: {},
+    });
+    // A write's result is a receipt, so this is the only place the child's own words can be read.
+    expect(html).toContain('export const a = 1;');
+    expect(html).toContain('export const b = 2;');
+  });
+
+  it('shows no body for a running call the runtime reports nothing about', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: { status: 'running' },
+      calls: [
+        nested({ toolCallId: 'P/1', toolName: 'read', status: 'running' }),
+      ],
+      tools: {},
+    });
+    // pi streams a shell and nothing else; a `read` mid-flight has no text to window, and inventing a
+    // placeholder line would claim a state the runtime never reported.
+    expect(html).not.toContain('sub-stream');
+  });
+
+  it('hands a finished call output back to the disclosure', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'done',
+      details: { status: 'completed', exit: 'done' },
+      calls: [
+        nested({
+          toolCallId: 'P/1',
+          status: 'done',
+          resultText: 'make: nothing to be done',
+        }),
+      ],
+      tools: {},
+    });
+    // The window is the arriving form of the text; a settled list reads from its head, and every row of a
+    // twenty-call run holding its own open output is not a list a reader can scan.
+    expect(html).not.toContain('sub-stream');
+    expect(html).toContain('aria-expanded="false"');
   });
 
   it('shows a growing bill from details.usage while the child runs', () => {

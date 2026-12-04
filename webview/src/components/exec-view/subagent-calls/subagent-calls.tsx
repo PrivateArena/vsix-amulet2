@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { LuBrain, LuCheck, LuCopy, LuX } from 'react-icons/lu';
 import { actions } from '../../../apis/actions';
 import type { ToolExec } from '../../../store';
@@ -9,25 +9,32 @@ import { useCopyFeedback } from '../../../hooks/use-copy-feedback';
 import { MdRender } from '../../md-render';
 import { LoadingPulse } from '../../ui/ld';
 import { Tooltip } from '../../ui/tooltip';
+import { PatchView } from '../../patch-view';
+import { StreamWindow } from '../stream-window';
 import {
   FILE_TOOLS,
   TOOL_LABELS,
   childCalls,
   countCallRows,
+  changesOf,
+  liveBodyOf,
   oneLine,
+  splitPath,
   tipHead,
   tipTail,
   toolDuration,
   toolFullText,
   toolRowPreview,
+  type PathLabel,
 } from '../tool-display';
 import {
   subagentArtifacts,
+  subagentLiveStream,
   subagentMetaLine,
   subagentStatusOf,
-  subagentTailLine,
   type SubagentArtifactKind,
   type SubagentDetailsView,
+  type SubagentLive,
   type SubagentReasoningTurn,
 } from './subagent-details';
 import { subagentRateText } from './subagent-rate';
@@ -117,26 +124,18 @@ export function SubagentCalls({
   const redact = useRedact();
   // The response in flight, placed by its own channel — never interleaved into the nested-call list,
   // which is anchored by call ids a thinking block or a report sentence does not have (AGENTS.md).
-  const stream = running ? details.stream : undefined;
-  const liveThought: SubagentReasoningTurn | null =
-    stream?.channel === 'thinking' && stream.tail
-      ? { turn: stream.turn, text: subagentTailLine(stream.tail) }
-      : null;
-  const liveCall =
-    stream?.channel === 'toolCall' && stream.tail
-      ? `${stream.tool ? `calling ${stream.tool}` : 'writing a call'}: ${subagentTailLine(stream.tail)}`
-      : null;
-  const liveReport =
-    stream?.channel === 'text' && stream.tail
-      ? subagentTailLine(stream.tail)
-      : null;
+  // One channel streams at a time, so this is a single live window, not a stack of stale lines.
+  const live = running ? subagentLiveStream(details.stream) : null;
   // The list grows while the child works, and the interesting row is always the last
   // one — so it follows the calls, until the reader scrolls up to look at something.
   // A finished card keeps no such grip: opened later, it reads from the top.
-  const follow = useStickToBottom<HTMLUListElement>(
-    countCallRows(calls, tools ?? {}),
-    running,
+  // Recursed over the whole call tree on every repaint of a card that repaints once a second, so it is computed when
+  // the calls changed and not when the clock did.
+  const revision = useMemo(
+    () => callRevision(calls, tools ?? {}),
+    [calls, tools],
   );
+  const follow = useStickToBottom<HTMLUListElement>(revision, running);
   const reasoning = details.reasoning;
   // The files this run reported, and so the links the footer may offer. A path the payload never named is a
   // link that would fail, so it is not offered — the host holds the real path and resolves the id on the click.
@@ -157,12 +156,24 @@ export function SubagentCalls({
             />
           ))}
         </ul>
-      ) : reasoning?.length || liveCall || liveReport ? null : (
+      ) : reasoning?.length || live ? null : (
         <div className="sub-call-waiting">
           {running ? 'Waiting for the first call…' : 'No tool calls'}
         </div>
       )}
-      {liveCall && <div className="sub-call-live">{redact(liveCall)}</div>}
+      {live?.channel === 'toolCall' && (
+        <div className="sub-stream-block">
+          <div className="sub-stream-head">
+            <LoadingPulse
+              variant="pulse"
+              size="sm"
+              className="sub-call-pulse"
+            />
+            {live.tool ? `calling ${redact(live.tool)}` : 'writing a call'}
+          </div>
+          <SubStream text={live.text} variant="code" growing={!live.ended} />
+        </div>
+      )}
       {complete === false && (
         <div className="sub-call-note">
           Some calls were omitted from the runtime's nested-call record.
@@ -174,18 +185,22 @@ export function SubagentCalls({
           returned — outputs are only readable while it runs.
         </div>
       )}
-      {(reasoning?.length || liveThought) && (
+      {(reasoning?.length || live?.channel === 'thinking') && (
         <ThinkingSection
           turns={reasoning ?? []}
-          live={liveThought}
+          live={live?.channel === 'thinking' ? live : null}
           running={running}
           truncated={details.reasoningTruncated}
         />
       )}
-      {liveReport && (
+      {live?.channel === 'text' && (
         <div className="sub-agent-report is-live">
-          <div className="sub-agent-report-label">Report</div>
-          <div className="sub-report-preview">{redact(liveReport)}</div>
+          <div className="sub-agent-report-label">Writing</div>
+          <SubStream
+            text={live.text}
+            growing={!live.ended}
+            maxLines={REPORT_WINDOW_LINES}
+          />
         </div>
       )}
       {report && (
@@ -242,6 +257,100 @@ function StateGlyph({ status }: { status: ToolExec['status'] }) {
 }
 
 /**
+ * Rows in a live window: what the box `.sub-stream` actually holds at the card's line-height
+ * (`max-height: 9.5em` over `line-height: 1.45` is six rows and a sliver), so the window is the view rather than
+ * something scrolled inside it and the fold note appears exactly when the head has left the screen.
+ */
+const STREAM_WINDOW_LINES = 6;
+
+/**
+ * Rows the live report gets, above the two rows of gutter the other windows share: the answer is what a reader
+ * scrolls a running card for, so it is given the taller box (see `.sub-agent-report .sub-stream`).
+ */
+const REPORT_WINDOW_LINES = 10;
+
+/**
+ * Rows an opened row shows. Bounded, because the point of opening a row is to read the head of a body that is
+ * still arriving — a 4,000-line test run has no business mounting 4,000 nodes inside a card, and the fold note
+ * says how much is above.
+ */
+const OPEN_WINDOW_LINES = 120;
+
+/**
+ * What the call list follows: its rows, plus the characters a running row is still producing.
+ *
+ * A live body grows *inside* the newest row and adds no row, so a grip keyed on the row count alone would slide the
+ * newest output line out of view and never chase it — the one line worth seeing. Only a body that can still grow is
+ * counted: a `write`'s body arrives complete, and a revision that moved when nothing was arriving would yank the list
+ * down at the moment a reader opened a row.
+ *
+ * The two halves are weighted rather than summed, because a call finishing takes its characters away again, and a
+ * plain sum can land back on the previous number by coincidence — which the hook reads as "nothing arrived" and skips
+ * the tick. The weight is 16 MiB of arriving text, which is more text than a card can hold.
+ */
+function callRevision(
+  calls: ToolExec[],
+  tools: Record<string, ToolExec>,
+): number {
+  return (
+    countCallRows(calls, tools) * ROW_WEIGHT +
+    Math.min(arrivingChars(calls, tools), ROW_WEIGHT - 1)
+  );
+}
+
+/** One row of the list, in the revision above: more arriving text than a card can ever hold. */
+const ROW_WEIGHT = 1 << 24;
+
+/** The text the rows are still writing, the nested calls of a nested call included. */
+function arrivingChars(
+  calls: ToolExec[],
+  tools: Record<string, ToolExec>,
+): number {
+  return calls.reduce((total, call) => {
+    const body = liveBodyOf(call);
+    return (
+      total +
+      (body?.grows ? body.text.length : 0) +
+      arrivingChars(childCalls(call, tools), tools)
+    );
+  }, 0);
+}
+
+/** A row of the live text, in whichever of the card's two faces it belongs to. */
+type SubStreamVariant = 'prose' | 'code';
+
+/**
+ * The card's window over arriving text.
+ *
+ * A thin frame on the shared `StreamWindow` (which a streaming `write` body and a typing `bash` command use too):
+ * this only fixes the classes and the size of the box, because the rules worth keeping in one place — follow the
+ * characters, key the rows by their place in the window, censor before the cut — are not the card's own.
+ */
+function SubStream({
+  text,
+  variant = 'prose',
+  growing,
+  maxLines = STREAM_WINDOW_LINES,
+}: {
+  text: string;
+  /** Prose (a thought, the report) or code (a call's arguments, a shell's output). */
+  variant?: SubStreamVariant;
+  /** True while more characters can arrive: the grip and the cursor both hang on it. */
+  growing: boolean;
+  maxLines?: number;
+}) {
+  return (
+    <StreamWindow
+      text={text}
+      maxLines={maxLines}
+      growing={growing}
+      className={`sub-stream is-${variant}`}
+      rowClassName="sub-stream-line"
+    />
+  );
+}
+
+/**
  * What the child thought, turn by turn, newest kept in view while it runs.
  *
  * A bounded view: pi-subagent ships the newest turns and says when it dropped older ones,
@@ -250,8 +359,8 @@ function StateGlyph({ status }: { status: ToolExec['status'] }) {
  * truncation note points at.
  *
  * `live` is the thought still being thought — the `details.stream` tail on the thinking channel,
- * numbered with the stream's own turn and marked as in flight. It is the section's last row, not
- * a row among the calls: a response has no call id to anchor it to.
+ * numbered with the stream's own turn. It is the section's last row, not a row among the calls:
+ * a response has no call id to anchor it to.
  */
 function ThinkingSection({
   turns,
@@ -260,15 +369,17 @@ function ThinkingSection({
   truncated,
 }: {
   turns: SubagentReasoningTurn[];
-  live?: SubagentReasoningTurn | null;
+  live?: SubagentLive | null;
   running: boolean;
   truncated?: boolean;
 }) {
+  // Rows, plus the characters still arriving in the open live row: a window that grows inside the newest row
+  // adds no row, and a follow that counted rows alone would leave the newest line below the fold.
   const follow = useStickToBottom<HTMLUListElement>(
-    turns.length + (live ? 1 : 0),
+    turns.length + (live ? live.text.length : 0),
     running,
   );
-  // Only one row is "the newest": with a live tail open, the last settled thought closes again.
+  // Only one row is "the newest": with a live thought open, the last settled thought closes again.
   const lastSettled = live ? -1 : turns.length - 1;
   return (
     <div className="sub-agent-thinking">
@@ -286,7 +397,22 @@ function ThinkingSection({
           />
         ))}
         {live && (
-          <ThinkingRow key="live" entry={live} latest running={running} live />
+          <li key="live" className="sub-thought is-live is-open">
+            <div className="sub-call-row sub-thought-row">
+              <span className="sub-call-state" aria-hidden>
+                <LoadingPulse
+                  variant="pulse"
+                  size="sm"
+                  className="sub-call-pulse"
+                />
+              </span>
+              <span className="sub-call-name">
+                {live.turn > 0 ? `Turn ${live.turn}` : 'Thinking'}
+              </span>
+              <span className="sub-thought-preview">writing…</span>
+            </div>
+            <SubStream text={live.text} growing={!live.ended} />
+          </li>
         )}
       </ul>
       {truncated && (
@@ -299,38 +425,30 @@ function ThinkingSection({
 }
 
 /**
- * One turn's reasoning: a labelled line, expandable to the thought itself.
+ * One settled turn's reasoning: a labelled line, expandable to the thought itself.
  *
  * Same idiom as a call row, because it is the same kind of thing — a step the child took, with
  * a body nobody needs while the list is being scanned. The newest one opens itself while the run
- * is going, which is the only thought the reader is watching.
- *
- * A `live` row is the response still streaming: a pulse instead of the brain glyph, and its text is
- * already the newest-first one-liner the card clipped from the stream tail, so the preview shows the
- * end of what the model has written rather than the beginning of a thought that is not finished.
+ * is going, which is the only thought the reader is watching; the thought still arriving is not here,
+ * it is the section's live row.
  */
 function ThinkingRow({
   entry,
   latest,
   running,
-  live,
 }: {
   entry: SubagentReasoningTurn;
   latest: boolean;
   running: boolean;
-  live?: boolean;
 }) {
   const redact = useRedact();
   const text = redact(entry.text);
   const [open, setOpen] = useState(latest && running);
   // The preview is the thought's own first line, so it is the censored text — and the body below renders
   // `text` for the same reason: nothing here is ever handed back to the run.
-  const preview = live
-    ? text || 'Thinking…'
-    : oneLine(text.split('\n')[0] ?? '') || 'Thought';
+  const preview = oneLine(text.split('\n')[0] ?? '') || 'Thought';
   return (
-    <li
-      className={`sub-thought${open ? ' is-open' : ''}${live ? ' is-live' : ''}`}>
+    <li className={`sub-thought${open ? ' is-open' : ''}`}>
       <div
         className="sub-call-row sub-thought-row sub-call-row-openable"
         role="button"
@@ -344,15 +462,7 @@ function ThinkingRow({
           }
         }}>
         <span className="sub-call-state" aria-hidden>
-          {live ? (
-            <LoadingPulse
-              variant="pulse"
-              size="sm"
-              className="sub-call-pulse"
-            />
-          ) : (
-            <LuBrain />
-          )}
+          <LuBrain />
         </span>
         <span className="sub-call-name">
           {entry.turn > 0 ? `Turn ${entry.turn}` : 'Thinking'}
@@ -386,11 +496,29 @@ function NestedCallRow({
   const label = TOOL_LABELS[tool.toolName] ?? tool.toolName;
   const images = tool.images;
   const { copied, copy } = useCopyFeedback();
+  // What the call is producing as it runs: a shell's arriving output, or the body of the file it is putting
+  // on disk. Every other tool the child calls reports nothing until it returns, so those rows show exactly
+  // what they showed before — and an `edit`, which is a two-sided change, waits for its patch.
+  const streaming = liveBodyOf(tool);
+  // The change a finished file call made, for its disclosure: the same additions-only view the parent card
+  // draws, because "what did the child write there?" is otherwise a question with no answer on this screen.
+  const patch = changesOf(tool.toolName, tool.args);
   // Gated on the stored text, not on its censored rendering: a rule that empties an output must not take
-  // the row's own disclosure away with it (the body below still renders the censored text).
+  // the row's own disclosure away with it (the body below still renders the censored text). While the call
+  // runs the disclosure is not a second body — it widens the live window to everything there is.
   const expandable =
-    !!tool.resultText || !!images?.length || children.length > 0;
+    patch.length > 0 ||
+    !!tool.resultText ||
+    !!streaming ||
+    !!images?.length ||
+    children.length > 0;
   const hasTip = !!(fullText || preview || tool.resultText);
+  // The target in the two halves the card header uses (see `splitPath`), because a nested row is the narrowest
+  // place in the transcript and the half that survives a squeeze is the answer to "which `store.ts`". Without the
+  // split, a read of `/home/me/project/webview/src/store.ts` prints the directory and drops the name.
+  const target: PathLabel = FILE_TOOLS.has(tool.toolName)
+    ? splitPath(preview)
+    : { dir: '', file: preview };
   // The row's own value, untruncated: the command, the path, the pattern. A nested call is
   // ellipsized to one line exactly like a top-level card, and a row that cannot be reached by
   // keyboard — because its list scrolls inside an open card — needs its Copy control in the open too.
@@ -440,7 +568,10 @@ function NestedCallRow({
           align="start"
           className="sub-call-tip"
           disabled={!hasTip}>
-          <span className="sub-call-cmd">{preview || '—'}</span>
+          <span className={`sub-call-cmd${preview ? '' : ' is-empty'}`}>
+            {target.dir && <span className="sub-call-dir">{target.dir}</span>}
+            <span className="sub-call-file">{target.file || '—'}</span>
+          </span>
         </Tooltip>
         {duration && <span className="sub-call-duration">{duration}</span>}
       </div>
@@ -479,7 +610,29 @@ function NestedCallRow({
           )}
         </span>
       )}
-      {open && tool.resultText && (
+      {/* What the call is producing as it runs: a shell's arriving output, or the body of the file the child
+          is putting on disk. This is the reading fix — a running row used to be one ellipsized command and a
+          click, with the interesting half of the call invisible until the call was over. Opening the row asks
+          the window for the whole text instead of the last screenful of it. */}
+      {streaming && (
+        <SubStream
+          text={streaming.text}
+          variant="code"
+          growing={streaming.grows}
+          maxLines={open ? OPEN_WINDOW_LINES : STREAM_WINDOW_LINES}
+        />
+      )}
+      {/* The change a file call made. A write's result is a receipt ("Applied write to x", "Created x with
+         119 lines"), never the file, so without this the card could not be asked what the child wrote. While
+         the call runs the window above already shows that body, widened by the same click. */}
+      {open && !streaming && patch.length > 0 && (
+        <div className="sub-call-patch">
+          <PatchView edits={patch} />
+        </div>
+      )}
+      {/* The settled output. While the call runs the window above is the same text arriving, and an open row
+          has already widened that window to everything there is — so this draws only when it would add. */}
+      {open && !streaming && tool.resultText && (
         <pre
           className={`sub-call-output${
             tool.isError ? ' sub-call-output-error' : ''

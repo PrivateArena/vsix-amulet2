@@ -5,9 +5,11 @@ import {
   TIP_HEAD_LINES,
   TIP_TAIL_CHARS,
   TIP_TAIL_LINES,
+  changesOf,
   childCalls,
   countCallRows,
   formatDuration,
+  liveBodyOf,
   readLineRange,
   splitPath,
   summarize,
@@ -291,5 +293,80 @@ describe('countCallRows', () => {
 
   it('is zero for an empty list', () => {
     expect(countCallRows([], nested)).toBe(0);
+  });
+});
+
+describe('changesOf', () => {
+  it('reads a write as the whole-file addition the card draws', () => {
+    expect(changesOf('write', { path: '/a', content: 'one\ntwo' })).toEqual([
+      { oldText: '', newText: 'one\ntwo' },
+    ]);
+    // An empty body is a file with nothing in it, which is nothing for a patch view to say.
+    expect(changesOf('write', { path: '/a', content: '' })).toEqual([]);
+  });
+
+  it('reads both argument shapes an edit arrives in', () => {
+    expect(
+      changesOf('edit', {
+        path: '/a',
+        edits: [
+          { oldText: 'x', newText: 'y' },
+          { oldText: 'p', newText: 'q' },
+        ],
+      }),
+    ).toEqual([
+      { oldText: 'x', newText: 'y' },
+      { oldText: 'p', newText: 'q' },
+    ]);
+    expect(changesOf('edit', { oldText: 'x', newText: 'y' })).toEqual([
+      { oldText: 'x', newText: 'y' },
+    ]);
+    // Half an edit is not a change, and a tool that makes no change has no patch view.
+    expect(changesOf('edit', { oldText: 'x' })).toEqual([]);
+    expect(
+      changesOf('bash', { command: 'ls', oldText: 'x', newText: 'y' }),
+    ).toEqual([]);
+  });
+});
+
+describe('liveBodyOf', () => {
+  const call = (over: Partial<ToolExec>): ToolExec =>
+    ({
+      toolCallId: 'P/1',
+      toolName: 'bash',
+      status: 'running',
+      ...over,
+    }) as ToolExec;
+
+  it('answers for the tools the runtime reports while they run', () => {
+    expect(liveBodyOf(call({ resultText: 'gcc -c foo.c' }))).toEqual({
+      text: 'gcc -c foo.c',
+      grows: true,
+    });
+    expect(
+      liveBodyOf(call({ toolName: 'powershell', resultText: 'Get-Process' })),
+    ).toEqual({ text: 'Get-Process', grows: true });
+  });
+
+  it("says a write's body is complete, because nothing is arriving for it", () => {
+    // pi hands a nested call's arguments over whole at `tool_execution_start` — only a call the model itself issues
+    // streams its arguments — so this body must not grab the scroll or blink a cursor.
+    expect(
+      liveBodyOf(call({ toolName: 'write', args: { content: 'a\nb' } })),
+    ).toEqual({ text: 'a\nb', grows: false });
+  });
+
+  it('stays empty for the ones that report nothing until they return', () => {
+    expect(liveBodyOf(call({ toolName: 'read' }))).toBeNull();
+    // An edit is a two-sided change: half of it is not a text a window can label.
+    expect(
+      liveBodyOf(call({ toolName: 'edit', args: { newText: 'y' } })),
+    ).toBeNull();
+    // A shell that has printed nothing yet has no body either — an empty window is not information.
+    expect(liveBodyOf(call({ resultText: undefined }))).toBeNull();
+    // And a finished call has its real output behind the disclosure, not a window that stopped moving.
+    expect(
+      liveBodyOf(call({ status: 'done', resultText: 'all done' })),
+    ).toBeNull();
   });
 });

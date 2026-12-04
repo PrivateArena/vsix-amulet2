@@ -30,6 +30,7 @@ function config(overrides: Partial<PiConfig> = {}): PiConfig {
     autoCompact: true,
     autoRetry: true,
     expandThinking: false,
+    expandSubagent: false,
     preserveLineBreaks: true,
     privacyMode: false,
     privacyRules: [],

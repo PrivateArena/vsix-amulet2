@@ -28,6 +28,11 @@ vi.mock('../../contexts/chat-context', () => ({
   useChatDispatch: () => () => {},
   useReady: () => true,
 }));
+import {
+  applySubagentExpandConfig,
+  useSubagentExpandStore,
+} from '../../stores/subagent-expand-store';
+
 const { ExecBlock } = await import('./tool-call-view');
 
 /** What the reducer would hold for a card under test. */
@@ -294,6 +299,54 @@ const IMAGE_REF = {
   bytes: 4096,
 };
 
+describe('a finished subagent card', () => {
+  const settled = {
+    toolCallId: 'P',
+    toolName: 'subagent',
+    status: 'done',
+    args: { task: 'find the gate' },
+    details: {
+      status: 'done',
+      report: 'The gate lives in pi-gate/policy.ts, behind the allow rule.',
+    },
+  } as unknown as ToolExec;
+
+  // A folded card keeps its body mounted and hides it with the height transition, so what a test can hold the card
+  // to is the disclosure state — which is also what the reader sees, and what an assistive reader is told.
+  it("folds its child's report away, which is how the transcript reads", () => {
+    useSubagentExpandStore.setState({ expanded: false });
+    const html = card({ name: 'subagent', tool: settled });
+    expect(html).toContain('find the gate');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('class="exec-content-wrap" aria-hidden="true"');
+  });
+
+  it('keeps the report open when the human asked it to (amulet.expandSubagent)', () => {
+    applySubagentExpandConfig({ expandSubagent: true } as never);
+    const html = card({ name: 'subagent', tool: settled });
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).not.toContain('class="exec-content-wrap" aria-hidden="true"');
+    useSubagentExpandStore.setState({ expanded: false });
+  });
+
+  it("stays folded for a call that is not a child's run", () => {
+    applySubagentExpandConfig({ expandSubagent: true } as never);
+    const html = card({
+      name: 'bash',
+      tool: {
+        toolCallId: 'B',
+        toolName: 'bash',
+        status: 'done',
+        args: { command: 'ls' },
+        resultText: 'a file',
+      },
+    } as never);
+    // The switch is about the standing-in of a whole delegated conversation, not about every card.
+    expect(html).toContain('aria-expanded="false"');
+    useSubagentExpandStore.setState({ expanded: false });
+  });
+});
+
 describe('read card line window', () => {
   const readTool = (args: Record<string, unknown>): ToolExec => ({
     toolCallId: 'r1',
@@ -352,9 +405,7 @@ describe('file path in the card header', () => {
     expect(html).toContain(
       '<span class="exec-summary-dir">/home/dev/proj/webview/src</span>',
     );
-    expect(html).toContain(
-      '<span class="exec-summary-file">/store.ts</span>',
-    );
+    expect(html).toContain('<span class="exec-summary-file">/store.ts</span>');
   });
 
   it('keeps a bare name in one half', () => {

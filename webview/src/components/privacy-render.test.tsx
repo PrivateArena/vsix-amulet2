@@ -21,6 +21,7 @@ const SHOWN = '/media/user/home/PortableApp';
 
 const config = (privacyMode: boolean) => ({
   expandThinking: false,
+  expandSubagent: false,
   preserveLineBreaks: true,
   reducedMotion: false,
   notifySticky: false,

@@ -18,6 +18,7 @@ import {
 } from 'react-icons/lu';
 import type { IconBaseProps } from 'react-icons';
 import type { ToolExec } from '../../store';
+import { SHELL_TOOLS } from '../../../../shared/stop-command';
 import { redactText } from '../../stores/privacy-store';
 
 export const TOOL_ICONS: Record<string, ComponentType<IconBaseProps>> = {
@@ -264,6 +265,88 @@ export function toolRowPreview(tool: ToolExec): string {
   return tool.argsOmittedBytes
     ? `[arguments omitted, ${tool.argsOmittedBytes} bytes]`
     : '';
+}
+
+/** One side of an edit as the runtime reported it, which is what a patch view draws. */
+export interface ToolEdit {
+  oldText: string;
+  newText: string;
+}
+
+/**
+ * The edits an `edit` call carries, in the two shapes the runtime and the model both use.
+ *
+ * The card body and a subagent's nested row draw the same patch, so the two read one list rather than keep
+ * two parsers of the same argument object — one of which would drift the day an argument is renamed.
+ */
+export function editsOf(args: unknown): ToolEdit[] {
+  const record = asRecord(args);
+  if (Array.isArray(record.edits)) {
+    return (record.edits as Record<string, unknown>[])
+      .filter((edit) => edit && typeof edit === 'object')
+      .map((edit) => ({
+        oldText: String(edit.oldText ?? ''),
+        newText: String(edit.newText ?? ''),
+      }));
+  }
+  if (
+    typeof record.oldText === 'string' &&
+    typeof record.newText === 'string'
+  ) {
+    return [{ oldText: record.oldText, newText: record.newText }];
+  }
+  return [];
+}
+
+/**
+ * The change a file call made, as one list of patches: a `write` is all additions, an `edit` is whatever it
+ * replaced. Named here because a nested row and its parent card must not answer "what did the child put on
+ * disk?" with two different readings of the same arguments.
+ */
+export function changesOf(name: string, args: unknown): ToolEdit[] {
+  if (name === 'write') {
+    const content = asRecord(args).content;
+    return typeof content === 'string' && content
+      ? [{ oldText: '', newText: content }]
+      : [];
+  }
+  return name === 'edit' ? editsOf(args) : [];
+}
+
+/** What a call is producing, and whether more of it is still coming. */
+export interface LiveBody {
+  text: string;
+  /**
+   * True while the runtime is sending characters for it. A shell's output arrives in pieces; a `write`'s body does not
+   * arrive in pieces at all — pi hands a nested call's arguments over complete at `tool_execution_start` (only a call
+   * the model itself issues streams its arguments, and a child's calls are made inside the runtime) — so the window
+   * shows the file the child is writing without pretending to watch it being typed.
+   */
+  grows: boolean;
+}
+
+/**
+ * The text a call is producing right now, which is the one thing a row can show before the call ends.
+ *
+ * Two answers, and both are the runtime's own words rather than a reconstruction: a shell's output streams while it
+ * runs (docs/pintra-fork.md, and verified against a live child's nested `bash`), and a `write`'s body is known the
+ * moment the call starts. Every other tool reports nothing until it returns, so its row shows what it always showed. An
+ * `edit` is deliberately absent: half a change is not a text a window can honestly label — and a finished call has its
+ * real output behind the disclosure, so this answers for the running one only.
+ */
+export function liveBodyOf(tool: ToolExec): LiveBody | null {
+  if (tool.status !== 'running') return null;
+  if (SHELL_TOOLS.includes(tool.toolName)) {
+    const text = tool.resultText ?? '';
+    return text ? { text, grows: true } : null;
+  }
+  if (tool.toolName === 'write') {
+    const content = asRecord(tool.args).content;
+    return typeof content === 'string' && content
+      ? { text: content, grows: false }
+      : null;
+  }
+  return null;
 }
 
 /**

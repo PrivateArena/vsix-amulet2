@@ -49,7 +49,7 @@ in `webview/src`.**
 `#preferences-menu-<slug>` (e.g. `#preferences-menu-privacy-mode`):
 
 Submit Feedback · Log in to provider · Open Pi folder · Force update Pi · Reload Pi config ·
-Show session info · Privacy mode · Reduced motion · Uncollapse thinking · Line breaks ·
+Show session info · Privacy mode · Reduced motion · Uncollapse thinking · Uncollapse subagents · Line breaks ·
 Sticky approval alerts · Click to focus · Auto compact · Export chat · Changelog · Settings
 
 ## Composer (input bar)

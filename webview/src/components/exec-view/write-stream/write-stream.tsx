@@ -1,8 +1,9 @@
 import { memo } from 'react';
-import { useStickToBottom } from '../../../hooks/use-stick-to-bottom';
-import { useRedact } from '../../../stores/privacy-store';
-import { buildStreamTail } from '../stream-tail';
+import { StreamWindow } from '../stream-window';
 import './write-stream.scss';
+
+/** Rows in the window: what the card's body box holds at the card's code line-height. */
+const WRITE_WINDOW_LINES = 16;
 
 export interface WriteStreamProps {
   /** The file body as far as it has streamed. */
@@ -26,46 +27,22 @@ export const WriteStream = memo(function WriteStream({
   content,
   streaming,
 }: WriteStreamProps) {
-  const redact = useRedact();
-  const preview = buildStreamTail(redact(content));
-  // Follow the body while it streams, and hand the scroll back the moment the reader looks
-  // at an earlier part of the file. The revision counts characters, not rendered lines: a long
-  // line grows below the fold too, and the caret must not leave the screen. `streaming` holds
-  // the grip off a card that only looks live: a call reloaded from history arrives running with
-  // its body already finished, and that one is meant to open at the head of the file.
-  const stick = useStickToBottom<HTMLDivElement>(content.length, streaming);
-  const lastIndex = preview.lines.length - 1;
-
+  // Every row is an addition, and the newest one carries the cursor: `streaming` is what the card's own grip rule uses
+  // too, so a call reloaded from history — running-looking, body already complete — opens at the head of the file.
   return (
-    <div
+    <StreamWindow
+      text={content}
+      maxLines={WRITE_WINDOW_LINES}
+      growing={streaming}
       className="exec-write-stream exec-write-highlight"
-      ref={stick.ref}
-      onScroll={stick.onScroll}>
-      {preview.skipped > 0 && (
-        <div className="exec-stream-fold">
-          {`… ${preview.skipped} earlier ${preview.skipped === 1 ? 'line' : 'lines'} …`}
-        </div>
-      )}
-      {preview.lines.map((line, i) => (
-        /*
-         * Keyed by the visible row, not by the line's number in the file. The tail window slides
-         * rows off the top as others arrive below, and numbering the rows then re-keys every one
-         * of them: the whole body is torn down and rebuilt to change a window full of text, and
-         * the box's horizontal position — where the reader left the long lines — with it.
-         */
-        <div key={i} className="patch-line patch-line-add exec-write-line">
-          {`+ ${line}`}
-          {streaming && i === lastIndex && (
-            <span className="exec-stream-caret" aria-hidden />
-          )}
-        </div>
-      ))}
-      {preview.totalLines === 0 && (
+      rowClassName="patch-line patch-line-add exec-write-line"
+      rowPrefix={'+ '}
+      emptyRow={
         <div className="exec-write-empty">
           {streaming ? 'Writing content…' : 'Empty file'}
           {streaming && <span className="exec-stream-caret" aria-hidden />}
         </div>
-      )}
-    </div>
+      }
+    />
   );
 });

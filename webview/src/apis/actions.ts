@@ -96,6 +96,8 @@ export const actions = {
     postMessage({ type: 'setAutoCompaction', enabled }),
   setExpandThinking: (enabled: boolean) =>
     postMessage({ type: 'setExpandThinking', enabled }),
+  setExpandSubagent: (enabled: boolean) =>
+    postMessage({ type: 'setExpandSubagent', enabled }),
   setPrivacyMode: (enabled: boolean) =>
     postMessage({ type: 'setPrivacyMode', enabled }),
   setPreserveLineBreaks: (enabled: boolean) =>

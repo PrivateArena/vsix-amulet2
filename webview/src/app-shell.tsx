@@ -13,6 +13,7 @@ import { useMcpStore } from './stores/mcp-store';
 import { usePromptDialogStore } from './stores/prompt-dialog-store';
 import { applyPrivacyConfig } from './stores/privacy-store';
 import { applyLineBreakConfig } from './stores/line-breaks-store';
+import { applySubagentExpandConfig } from './stores/subagent-expand-store';
 import { applyNotifyConfig } from './stores/notify-store';
 import { applyReducedMotionConfig } from './stores/reduced-motion-store';
 import { useSessionInfoStore } from './stores/session-info-store';
@@ -106,6 +107,7 @@ export function Shell() {
       // painting is asked for at all, which is decided by the host bridge and mirrored here.
       config: (message) => {
         applyPrivacyConfig(message.config);
+        applySubagentExpandConfig(message.config);
         applyLineBreakConfig(message.config);
         applyNotifyConfig(message.config);
         applyReducedMotionConfig(message.config);
