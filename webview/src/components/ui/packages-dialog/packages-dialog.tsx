@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { LuInfo, LuPlus, LuRefreshCw, LuX } from 'react-icons/lu';
 import { useChatState } from '../../../contexts/chat-context';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { usePackagesStore } from '../../../stores/packages-store';
 import { Button, IconButton } from '../button';
 import { DiscoverPanel } from './discover-panel';
@@ -39,6 +40,9 @@ export function PackagesDialog() {
   const panelId = useId();
 
   useEscapeKey(close, open);
+  // A modal that lets Tab leave is how a keystroke aimed at this form reaches the composer's Stop
+  // control, which is only in the tab ring while a turn runs.
+  useFocusTrap(dialogRef, open);
 
   // Initial tab stop inside the dialog, focus back where it came from on close — the same contract
   // every other overlay in this webview keeps.

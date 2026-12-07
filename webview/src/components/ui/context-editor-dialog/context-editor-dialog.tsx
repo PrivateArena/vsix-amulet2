@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LuCheck, LuX } from 'react-icons/lu';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { Button, IconButton } from '../button';
 import './context-editor-dialog.scss';
 
@@ -43,7 +44,11 @@ export function ContextEditorDialog({
 }: ContextEditorDialogProps) {
   const [value, setValue] = useState(initial);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useEscapeKey(onCancel, true);
+  // A dialog a person types into must not leak Tab: backwards out of here reaches the composer's
+  // Stop control, which is the one thing this form exists to avoid touching.
+  useFocusTrap(panelRef);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -64,6 +69,7 @@ export function ContextEditorDialog({
       }}>
       <div
         className="ce-dialog"
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}>

@@ -75,7 +75,13 @@ export function CtxMenu({
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // Claimed, not just noticed: an Escape that closed the menu must not also reach the abort binding
+      // on `document` in the bubble phase. The `preventDefault` the claiming dialogs do is deliberately
+      // absent: this menu is a mouse artifact, and nothing here depends on the key's default.
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
     };
     document.addEventListener('mousedown', onPointerDown, true);
     document.addEventListener('contextmenu', onPointerDown, true);

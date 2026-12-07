@@ -753,6 +753,61 @@ changing any of it:
   the pointer comes near the corner, the text underneath it is still selectable while it is gone, **Up**
   walks the prompts, right-click goes to the top, and **Down** lands on a streaming reply and keeps it.
 
+## Escape belongs to whatever is on screen
+
+Escape is one key with several claimants: a completion menu wants to dismiss itself, a dialog wants to close, a find bar wants to
+vanish, and the run wants to be aborted.
+Until recently every claimant answered the key and none of them stopped it, so **a keystroke aimed at the UI also killed the turn** —
+the case that made the whole feature feel broken was preparing a second prompt _during_ a turn (`/code`, Tab, a dialog) and watching
+the running one stop.
+Read this before touching any key binding:
+
+- **Claiming is the mechanism, and capture is what makes it a rule rather than a race.**
+  [`webview/src/hooks/use-escape-key.ts`](webview/src/hooks/use-escape-key.ts) exposes two bindings.
+  `useEscapeKey` — every dialog, flyout and menu — listens on `document` in the **capture** phase, then
+  `preventDefault()` + `stopPropagation()`, and that is the priority: a surface that mounts later (a dialog opened while a turn streams)
+  would otherwise register after the shell and lose a race decided purely by mount order.
+  `useUnclaimedEscapeKey` — the shell's abort, its only caller — listens in the **bubble** phase on `document`, which every React handler
+  and every claiming capture listener is inside of, so it fires only on a key nobody answered.
+  Its `enabled` list in [`webview/src/app-shell.tsx`](webview/src/app-shell.tsx) is now a belt, not the rule: it used to be the only
+  defence and it was permanently one dialog behind (a flyout, the reason form, the confirm modal and the context editor were all missing
+  from it, and Escape in any of them stopped the run).
+- **A draft outranks the run.** [`webview/src/utils/composer-escape.ts`](webview/src/utils/composer-escape.ts) answers who owns an Escape
+  while a turn streams, and the answer is asked _by the abort binding itself_ in
+  [`webview/src/app-shell.tsx`](webview/src/app-shell.tsx) against `composer.draft()` — not by the textarea's own key handler,
+  because a keystroke aimed at a draft does not require the caret to still be in the field.
+  `readDraft` reads the DOM element through the handle the composer already publishes
+  ([`webview/src/stores/composer-store.ts`](webview/src/stores/composer-store.ts)): publishing the draft as store state would
+  re-render the panel on every keystroke to answer one key.
+  The shortcut the placeholder promises survives because an empty field is the one case that still reaches the abort — and a placeholder
+  is only ever painted on an empty field, so the promise and the behaviour cannot disagree.
+  The Stop tooltip names the condition out loud ("Stop (Esc with an empty draft)") because the tooltip is visible over a draft.
+  A completion menu is dismissed before this rule matters (`hooks/use-slash-commands.ts`, `hooks/use-file-mentions.ts`), and both now
+  stop the event, which is what makes the menu footer's `Esc Dismiss` true instead of merely intended.
+- **Tab is the other key that could end a run, and an un-trapped `aria-modal` is how.** Every dialog here is a portal appended to `body`
+  _after_ the app root, so the ring **backwards** from an open panel — Shift+Tab, whose first stop is the panel itself, which is no tab
+  stop — runs into the composer toolbar, whose last control is **Stop**: a button that exists _only_ while a turn is running, so the trap
+  matters exactly then.
+  [`webview/src/hooks/use-focus-trap.ts`](webview/src/hooks/use-focus-trap.ts) moves only the two boundary cases (panel-or-first back to
+  last, last forward to first) and treats the panel as the head of the trap; the ring in between stays the browser's.
+  It is on every modal in the panel — the five with a stored panel ref (prompt, packages, MCP, compaction, session info) plus the permission
+  prompt, the context editor, the reason form and the confirm modal — and its `active` flag is the _open_ flag, not a constant: a component
+  that mounts empty (the confirm modal) would otherwise install the listener on a node that does not exist yet.
+  The inline flyouts (`ui/menu-item/`, `ui/flyout/`) are not trapped — they are transient surfaces, not `aria-modal` panels — so Tab out of a
+  menu can still reach the toolbar; their Escape is claimed, which is the half that used to cost a run.
+  The login dialog used to release Escape mid-restart, which handed the key to the abort; it now claims it at every step and answers "nothing".
+  Tab forward out of the composer into that toolbar is **not** trapped: a human who tabs to Stop and presses Enter asked for it, and that
+  route is the keyboard's only way to stop a run without the mouse.
+- **A command that is _not_ aimed at the draft still stops the run,** and that is deliberate: the palette's `Amulet: Stop Agent`, the
+  Stop button, and **Abort this turn** on a card are unchanged.
+  See "Stopping one command is not aborting the turn" for the run-level controls this section must not be confused with — that one is about
+  a stop that is asked for; this one is about a stop that was never asked for.
+- Verification: [`webview/src/utils/composer-escape.test.ts`](webview/src/utils/composer-escape.test.ts) (the draft/run split), then an F5 pass with
+  a turn running: **Esc** with an empty composer stops it; **Esc** with `/code` in the draft keeps both — from the textarea _and_ from a
+  transcript row;
+  **Esc** with the `/` or `@` menu up dismisses the menu only; **Esc** in any dialog closes that dialog only; **Shift+Tab** immediately after
+  the **Insert prompt** dialog opens lands on its own last control instead of on Stop.
+
 ## Prompt templates and skills are inserted, never sent as commands
 
 A `source: 'prompt'` or `source: 'skill'` row of `get_commands` is a markdown file on disk, and pi expands **at most one**

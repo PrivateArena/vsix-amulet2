@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LuCheck, LuX } from 'react-icons/lu';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { Button, IconButton } from '../button';
 import './reason-dialog.scss';
 
@@ -46,7 +47,11 @@ export function ReasonDialog({
 }: ReasonDialogProps) {
   const [value, setValue] = useState('');
   const fieldRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useEscapeKey(onCancel, true);
+  // Same rule as every other form here: Tab must not walk out and back onto the composer's Stop
+  // control, which is where this dialog's own sibling button lives in the tab ring.
+  useFocusTrap(panelRef);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -65,6 +70,7 @@ export function ReasonDialog({
       }}>
       <div
         className="rd-dialog"
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}>

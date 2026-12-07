@@ -122,9 +122,11 @@ export function useFileMentions({
         if (focused >= 0 && focused < items.length) selectItem(items[focused]);
         return true;
       }
-      // Escape dismisses this token's menu instead of aborting the run underneath it.
+      // Escape dismisses this token's menu instead of aborting the run underneath it — the same
+      // claim the command menu makes, and it has to stop the event for the same reason.
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         if (match) onDismiss?.({ start: match.start, end: match.end }, query);
         return true;
       }

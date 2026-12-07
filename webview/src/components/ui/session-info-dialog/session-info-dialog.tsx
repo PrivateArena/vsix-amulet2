@@ -5,6 +5,7 @@ import { actions } from '../../../apis/actions';
 import { useChatState } from '../../../contexts/chat-context';
 import { useCopyFeedback } from '../../../hooks/use-copy-feedback';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { useSessionInfoStore } from '../../../stores/session-info-store';
 import { IconButton } from '../button';
 import { buildSessionInfo } from './session-info';
@@ -40,6 +41,7 @@ export function SessionInfoDialog() {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEscapeKey(close, open);
+  useFocusTrap(dialogRef, open);
 
   // Pull identity and counts on open: the host only pushes `stats` on turn_end, and a
   // session switch leaves the previous session's figures in the store until it answers.

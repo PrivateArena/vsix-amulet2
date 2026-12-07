@@ -18,7 +18,8 @@ import { applyNotifyConfig } from './stores/notify-store';
 import { applyReducedMotionConfig } from './stores/reduced-motion-store';
 import { useSessionInfoStore } from './stores/session-info-store';
 import { useChatDispatch, useChatState } from './contexts/chat-context';
-import { useEscapeKey } from './hooks/use-escape-key';
+import { useUnclaimedEscapeKey } from './hooks/use-escape-key';
+import { escapeOwnerOf } from './utils/composer-escape';
 import { ChatScreen } from './screens/session-screen';
 import { SplashScreen } from './screens/splash-screen';
 
@@ -125,16 +126,32 @@ export function Shell() {
     return off;
   }, []);
 
-  // While an extension dialog is open, Escape answers that question (deny) — it must not also abort the
-  // whole run underneath it, which is what the old unconditional binding did. Same for the chat-panel
-  // dialogs, whose Escape only closes themselves.
+  // Escape aborts a run only when nothing else wanted the key. Which surfaces that is used to be this
+  // list's job, and the list was always one dialog behind: a flyout, a confirm, the reason form or the
+  // context editor was open, Escape closed it — and stopped the turn as a side effect. Now each of those
+  // claims the key itself (`hooks/use-escape-key`), and what is left here is the belt: the dialogs whose
+  // state this shell can already see, kept because an answer that is also a denial (`pendingUi`) deserves
+  // to be spelled out where the abort lives.
   const sessionInfoOpen = useSessionInfoStore((s) => s.open);
   const compactionOpen = useCompactionHistoryStore((s) => s.openId !== null);
   const packagesOpen = usePackagesStore((s) => s.open);
   const mcpOpen = useMcpStore((s) => s.open);
   const promptOpen = usePromptDialogStore((s) => s.target !== null);
-  useEscapeKey(
-    () => actions.abort(),
+  useUnclaimedEscapeKey(
+    () => {
+      // A draft in progress outranks the run (`utils/composer-escape`): the second prompt typed while
+      // the agent works is the text a stray Escape must not delete, together with the turn it was
+      // written for. Read live rather than from a subscription — the draft belongs to the composer's
+      // own state, and publishing it per keystroke would re-render the panel to answer one key.
+      if (
+        escapeOwnerOf({
+          streaming: state.streaming,
+          draft: composer.draft(),
+        }) !== 'run'
+      )
+        return;
+      actions.abort();
+    },
     state.streaming &&
       state.pendingUi.length === 0 &&
       !sessionInfoOpen &&

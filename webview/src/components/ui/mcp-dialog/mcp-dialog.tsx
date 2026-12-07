@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { LuInfo, LuRefreshCw, LuX } from 'react-icons/lu';
 import { useChatState } from '../../../contexts/chat-context';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { useMcpStore } from '../../../stores/mcp-store';
 import { Button, IconButton } from '../button';
 import { McpRow } from './mcp-row';
@@ -44,6 +45,7 @@ export function McpDialog() {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEscapeKey(close, open);
+  useFocusTrap(dialogRef, open);
 
   // Initial tab stop inside the dialog, focus back where it came from on close — the same contract
   // every other overlay in this webview keeps.

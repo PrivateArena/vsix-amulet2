@@ -166,9 +166,12 @@ export function useSlashCommands({
         return true;
       }
       // Escape dismisses this token's menu instead of aborting the run underneath it —
-      // which is what the footer's "Esc Dismiss" promises.
+      // which is what the footer's "Esc Dismiss" promises. `preventDefault` alone never kept that
+      // promise: the shell's abort lives on `document`, above React's root, so the same keypress
+      // reached it too and stopped the turn the menu was being dismissed during.
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         if (match) onDismiss?.({ start: match.start, end: match.end }, query);
         return true;
       }

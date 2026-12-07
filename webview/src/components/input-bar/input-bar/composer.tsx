@@ -383,6 +383,9 @@ export const InputBar = forwardRef<HTMLTextAreaElement, {}>(
             pendingCaret.current = next.caret;
           },
           setText: (text) => setInput(text),
+          // The DOM, not the closure: this registration happens once, and the element always holds
+          // the draft the human is looking at (`prefixDraft` reads it the same way).
+          readDraft: () => localRef.current?.value ?? '',
           focus: () => localRef.current?.focus(),
         }),
       [],
@@ -394,6 +397,10 @@ export const InputBar = forwardRef<HTMLTextAreaElement, {}>(
       if (showSlash && slash.onKeyDown(e)) return;
       if (showFiles && files.onKeyDown(e)) return;
 
+      // Escape is not this textarea's to answer: the shell owns it, and the shell asks
+      // `utils/composer-escape` whether the draft in this field outranks the run. Asking here would
+      // be the weaker rule, because a keystroke aimed at a draft does not need the caret to still be
+      // in the field — see the comment on the abort binding in `app-shell.tsx`.
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault();
         submit();
@@ -563,7 +570,7 @@ export const InputBar = forwardRef<HTMLTextAreaElement, {}>(
                 icon={LuSquare}
                 id="stop"
                 label="Stop"
-                tooltip="Stop (Esc)"
+                tooltip="Stop (Esc with an empty draft)"
                 onClick={() => actions.abort()}
               />
             ) : (

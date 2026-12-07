@@ -4,6 +4,7 @@ import type { ExtensionUiRequest } from '../../../../../shared/protocol';
 import { actions } from '../../../apis/actions';
 import { useChatDispatch, useChatState } from '../../../contexts/chat-context';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { useCopyFeedback } from '../../../hooks/use-copy-feedback';
 import { useListNavigation } from '../../../hooks/use-list-navigation';
 import { Button } from '../button';
@@ -90,6 +91,9 @@ function PromptDialog({ request, queued }: PromptDialogProps) {
   );
   const cancel = useCallback(() => answer({ kind: 'cancelled' }), [answer]);
   useEscapeKey(cancel);
+  // Same reason as everywhere else: Shift+Tab out of this panel would land on the composer's Stop
+  // control, and a run is exactly what this dialog appears in the middle of.
+  useFocusTrap(overlayRef);
 
   const title = dialogTitle(request);
   const isReport = request.method === 'editor';

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { LuCheck, LuCopy, LuX } from 'react-icons/lu';
 import { useCopyFeedback } from '../../../hooks/use-copy-feedback';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { useCompactionHistoryStore } from '../../../stores/compaction-history-store';
 import { IconButton } from '../button';
 import { CompactionCard } from '../../entry-list/compaction-card';
@@ -39,6 +40,7 @@ export function CompactionDialog() {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEscapeKey(close, openId !== null);
+  useFocusTrap(dialogRef, openId !== null);
 
   // Put the initial tab stop inside the dialog rather than behind the overlay, and hand focus
   // back to whatever opened it — the flyout row, which has already unmounted by now.

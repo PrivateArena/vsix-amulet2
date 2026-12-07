@@ -29,6 +29,12 @@ export interface ComposerApi {
   insertBlock: (text: string, range: { start: number; end: number }) => void;
   /** Replace the draft outright (fork mode reloads a previous message). */
   setText: (text: string) => void;
+  /**
+   * What the human has typed, as it stands. The one read on this handle, and the reason it is not
+   * routed through `run`: a read must never queue up to be replayed against the next draft, and an
+   * unmounted composer's answer is honestly "nothing typed".
+   */
+  readDraft: () => string;
   focus: () => void;
 }
 
@@ -72,6 +78,11 @@ export const useComposerStore = create<ComposerStore>((set, get) => ({
 
 /** Module-level facade so non-component code can drive the composer. */
 export const composer = {
+  /**
+   * The draft as it stands, for a decision that must not be wrong about what is on screen — see
+   * `utils/composer-escape`, which decides between a run and a draft. No composer, no draft.
+   */
+  draft: (): string => useComposerStore.getState().api?.readDraft() ?? '',
   insertText: (text: string) =>
     useComposerStore.getState().run((api) => api.insertText(text)),
   prefixDraft: (text: string) =>

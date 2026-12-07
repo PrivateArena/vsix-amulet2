@@ -48,8 +48,13 @@ export function AuthDialog() {
   /** True while an API-key login is awaiting the host's result. */
   const pendingRef = useRef(false);
 
-  // Escape closes only when not mid-restart (avoids abandoning an in-flight login).
-  useEscapeKey(close, open && step !== 'restarting');
+  // Escape belongs to this dialog whenever it is on screen. Mid-restart the answer is "nothing" — an
+  // in-flight login must not be abandoned — but the key is still claimed here, because an unclaimed
+  // Escape is the shell's, and the shell's answer is to stop the run underneath this form.
+  useEscapeKey(() => {
+    if (step === 'restarting') return;
+    close();
+  }, open);
 
   // On open: reset navigation, fetch auth.json status, and react to login results.
   useEffect(() => {

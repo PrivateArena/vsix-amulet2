@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { LuCheck, LuX } from 'react-icons/lu';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { useFocusTrap } from '../../../hooks/use-focus-trap';
 import { usePromptDialogStore } from '../../../stores/prompt-dialog-store';
 import { useRedact } from '../../../stores/privacy-store';
 import { composer } from '../../../stores/composer-store';
@@ -43,6 +44,10 @@ export function PromptDialog() {
   const redact = useRedact();
 
   useEscapeKey(close, target !== null);
+  // Tab has to stay inside this form. The direction that bites is Shift+Tab: this panel is a portal after the app
+  // root, so the ring backwards from it runs into the composer toolbar, whose last control is Stop while a turn
+  // runs — which is how a human preparing a second prompt ends up aborting the first one.
+  useFocusTrap(dialogRef, target !== null);
 
   // Initial tab stop inside the dialog, focus back where it came from on close. An Insert is the
   // exception: the text went into the composer, so the caret belongs there — restoring the trigger
