@@ -142,7 +142,7 @@ export interface GeneratedTokens {
  * {@link GeneratedTokens}, part-counted and part-estimated rather than measured.
  *
  * A mirror of `pi-subagent/streaming.ts::StreamProgress` (the two repos share field names, never a module —
- * see AGENTS.md "What a subagent card is allowed to know"). It rides `tool_execution_update.partialResult.details`
+ * see PROJECT_OVERVIEW.webview.md, Domain Rules — "What a subagent card is allowed to know"). It rides `tool_execution_update.partialResult.details`
  * beside `generated`, is **absent between responses and always absent on a settled card** (a finished run has
  * nothing in flight), and arrives at most once per second while a 2 s keep-alive may re-send the last snapshot —
  * so a sample can be up to 2 s stale, which is exactly why a rate built from it divides {@link decodeMs} (the

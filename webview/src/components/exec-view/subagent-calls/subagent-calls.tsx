@@ -74,7 +74,7 @@ export interface SubagentCallsProps {
  * The word is the label and the hover text names the file, because the three differ in what a reader wants
  * from them: the transcript is the whole run, the run log is the harness's own record (`subagent.debugLog`),
  * the report is the child's answer as it was written to disk. The click carries this word and the parent call
- * id — never the path (AGENTS.md, "The transcript control is addressed by tool call id, never by a path").
+ * id — never the path (PROJECT_OVERVIEW.webview.md, Domain Rules — "What a subagent card is allowed to know").
  */
 const ARTIFACT_PHRASES: Record<
   SubagentArtifactKind,
@@ -128,7 +128,7 @@ export function SubagentCalls({
   const state = subagentStatusOf(details, running);
   const redact = useRedact();
   // The response in flight, placed by its own channel — never interleaved into the nested-call list,
-  // which is anchored by call ids a thinking block or a report sentence does not have (AGENTS.md).
+  // which is anchored by call ids a thinking block or a report sentence does not have (PROJECT_OVERVIEW.webview.md, "What a subagent card is allowed to know").
   const stream = running ? details.stream : undefined;
   const liveThought: SubagentReasoningTurn | null =
     stream?.channel === 'thinking' && stream.tail

@@ -498,7 +498,7 @@ function callingText(activity: string | undefined): string {
  * Which of the three files a run may be opened on, in the order the footer shows them — and only those the
  * runtime actually named. The card offers a link per entry and nothing else: a path it was not told about is
  * a link that would fail, and the whole point of the reader is that it never invents a state
- * (AGENTS.md, "What a subagent card is allowed to know"). The click carries the kind, never the path, and the
+ * (PROJECT_OVERVIEW.webview.md, Domain Rules — "What a subagent card is allowed to know"). The click carries the kind, never the path, and the
  * host resolves that pair against the paths it recorded itself.
  */
 export function subagentArtifacts(
