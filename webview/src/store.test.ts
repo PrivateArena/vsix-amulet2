@@ -254,6 +254,39 @@ describe('reducer — history', () => {
     // pi persists both halves beside the message, so a run’s speed outlives the process that measured it.
     expect(next.messages[1].generated).toEqual({ outputTokens: 58, ms: 985 });
   });
+
+  it('keeps the error of a failed reply from a reloaded session', () => {
+    // pi persists the failed reply like any other — `stopReason: 'error'` and the provider's
+    // sentence beside an empty content array — so a reloaded session must keep saying it.
+    const messages = [
+      { role: 'user', content: [{ type: 'text', text: 'test' }] },
+      {
+        role: 'assistant',
+        content: [],
+        stopReason: 'error',
+        errorMessage:
+          '429: {"type":"FreeUsageLimitError","message":"Free usage limit reached."}',
+      },
+    ] as unknown as AppMessage[];
+    const next = reducer(initialState, host({ type: 'history', messages }));
+    expect(next.messages[1].error?.message).toContain('FreeUsageLimitError');
+    // An aborted reply is the human's own action, not a failure the transcript owes them.
+    const aborted = reducer(
+      initialState,
+      host({
+        type: 'history',
+        messages: [
+          {
+            role: 'assistant',
+            content: [],
+            stopReason: 'aborted',
+            errorMessage: 'aborted',
+          },
+        ] as unknown as AppMessage[],
+      }),
+    );
+    expect(aborted.messages[0].error).toBeUndefined();
+  });
 });
 
 describe('reducer — streaming lifecycle (rpcEvent)', () => {
@@ -313,6 +346,109 @@ describe('reducer — streaming lifecycle (rpcEvent)', () => {
     );
     expect(s.messages[0].streaming).toBe(false);
     expect(s.currentUid).toBeNull();
+  });
+
+  it('keeps a failed reply’s error instead of an empty bubble', () => {
+    // Captured from a live child: a provider 429 answered before the first token, so the whole
+    // reply is the failure — content stays empty, and the error must survive `message_end` or
+    // the turn renders as nothing at all.
+    let s = reducer(
+      initialState,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_start',
+          message: { role: 'assistant', content: [] },
+        },
+      }),
+    );
+    s = reducer(
+      s,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [],
+            api: 'openai-completions',
+            provider: 'opencode-free',
+            model: 'deepseek-v4.1-flash-free',
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+            },
+            stopReason: 'error',
+            errorMessage:
+              '429: {"type":"FreeUsageLimitError","message":"Free usage limit reached."}',
+            durationMs: 438,
+          },
+        },
+      }),
+    );
+    expect(s.messages[0].streaming).toBe(false);
+    expect(s.messages[0].error).toEqual({
+      message:
+        '429: {"type":"FreeUsageLimitError","message":"Free usage limit reached."}',
+    });
+
+    // A clean reply carries no error — and neither does one the human stopped, which is their
+    // own action rather than a failure the transcript owes them. (`message_start` first: the
+    // previous `message_end` cleared `currentUid`, so a bare end event would be a no-op.)
+    s = reducer(
+      s,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_start',
+          message: { role: 'assistant', content: [] },
+        },
+      }),
+    );
+    s = reducer(
+      s,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'ok' }],
+            stopReason: 'stop',
+          },
+        },
+      }),
+    );
+    expect(s.messages[1].error).toBeUndefined();
+
+    s = reducer(
+      s,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_start',
+          message: { role: 'assistant', content: [] },
+        },
+      }),
+    );
+    s = reducer(
+      s,
+      host({
+        type: 'rpcEvent',
+        event: {
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            content: [],
+            stopReason: 'aborted',
+          },
+        },
+      }),
+    );
+    expect(s.messages[2].error).toBeUndefined();
   });
 
   it('stamps arrival times so the throughput readout can measure a rate', () => {

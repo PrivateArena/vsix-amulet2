@@ -178,6 +178,14 @@ export interface UiMessage {
    * (`progress-bar/token-rate.ts`).
    */
   generated?: GeneratedTokens;
+  /**
+   * A failed assistant reply: pi marks it `stopReason: 'error'` and names the provider's sentence in
+   * `errorMessage`, both on the `message_end` payload and on the persisted message — so a reloaded
+   * session says it too. An errored reply can carry no content at all (a rate limit answered before
+   * the first token), which is why the error is a field of its own: the timeline renders it even when
+   * there is nothing else, rather than the reply vanishing.
+   */
+  error?: MessageError;
   attachments?: import('../../shared/protocol').Attachment[];
   /**
    * Set for a host-injected line (`notice`): it is not part of the reply above it, so the
@@ -186,6 +194,12 @@ export interface UiMessage {
   standalone?: boolean;
   /** Set for `role === 'compaction'`: what one compaction cost and produced. */
   compaction?: CompactionInfo;
+}
+
+/** What the transcript can say about a reply that failed. Mirrors the TUI's `Error: <message>` line. */
+export interface MessageError {
+  /** The provider's own words, from the wire's `errorMessage`; absent when the runtime named none. */
+  message?: string;
 }
 
 export interface ChatState {
@@ -323,6 +337,20 @@ function generatedOf(m: AppMessage): GeneratedTokens | undefined {
   return { outputTokens, ms };
 }
 
+/**
+ * The failure of a finished assistant reply, or nothing.
+ *
+ * Only `stopReason: 'error'` is a failure the transcript owes the reader: `'aborted'` is the human's
+ * own action (the run they stopped needs no obituary), and every other reason left the reply
+ * readable. The provider's sentence is kept as sent — the error line is a quote of the runtime,
+ * not a summary of it — and an empty one stays absent so the renderer can say its own fallback.
+ */
+function failureOf(m: AppMessage): MessageError | undefined {
+  if (m.stopReason !== 'error') return undefined;
+  const text = typeof m.errorMessage === 'string' ? m.errorMessage.trim() : '';
+  return text ? { message: text } : {};
+}
+
 function toUiMessage(m: AppMessage): UiMessage {
   return {
     uid: nextUid(),
@@ -333,6 +361,9 @@ function toUiMessage(m: AppMessage): UiMessage {
     model: m.model,
     timestamp: m.timestamp,
     generated: generatedOf(m),
+    // A persisted failed reply carries the same pair pi put on the live wire, so a reloaded
+    // session keeps saying what went wrong instead of showing the turn as empty.
+    error: failureOf(m),
     attachments: m.attachments,
   };
 }
@@ -1063,6 +1094,9 @@ function applyRpcEvent(state: ChatState, event: RpcEvent): ChatState {
                 model: msg?.model ?? m.model,
                 // pi's own verdict on how long that response took to write, kept for the throughput readout.
                 generated: (msg && generatedOf(msg)) ?? m.generated,
+                // The runtime's verdict on a failed reply: `stopReason: 'error'` plus the provider's
+                // sentence, which may be the whole reply — the content can be empty.
+                error: msg ? (failureOf(msg) ?? m.error) : m.error,
                 streaming: false,
               }
             : m,

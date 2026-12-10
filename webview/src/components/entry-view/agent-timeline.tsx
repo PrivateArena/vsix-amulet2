@@ -7,6 +7,7 @@ import {
   normalizeContent,
 } from '../../../../shared/blocks';
 import type { ToolExec, ToolStatus, UiMessage } from '../../store';
+import { useRedact } from '../../stores/privacy-store';
 import { MdRender } from '../md-render';
 import { ReasoningBlock } from '../reasoning-block';
 import { ExecBlock } from '../exec-view';
@@ -18,7 +19,7 @@ interface AgentTimelineProps {
   tools: Record<string, ToolExec>;
 }
 
-type TimelineKind = 'text' | 'thinking' | 'tool' | 'system' | 'caret';
+type TimelineKind = 'text' | 'thinking' | 'tool' | 'system' | 'error' | 'caret';
 
 interface TimelineItem {
   key: string;
@@ -98,6 +99,17 @@ function buildItems(
       }
     });
 
+    // A failed reply says so: pi marks it `stopReason: 'error'` and names the provider's sentence,
+    // and the reply can carry no content at all — a rate limit answered before the first token —
+    // so the error line is the whole reply and renders on its own.
+    if (m.error) {
+      items.push({
+        key: `${m.uid}:error`,
+        kind: 'error',
+        node: <ErrorLine message={m.error.message} />,
+      });
+    }
+
     // Streaming reply that hasn't emitted any content yet — a blinking caret
     // keeps the rail alive until the first block arrives.
     if (m.streaming && blocks.length === 0) {
@@ -110,6 +122,17 @@ function buildItems(
   }
 
   return items;
+}
+
+/**
+ * One failed reply's error, in the TUI's own words: `Error: <the provider's sentence>`, falling back
+ * to `Unknown error` when the runtime named none. Plain text, not markdown — an error string is a
+ * quote of the runtime, and a URL in it should stay the text the reader can copy.
+ */
+function ErrorLine({ message }: { message?: string }) {
+  const redact = useRedact();
+  const body = message ? redact(message) : 'Unknown error';
+  return <div className="error-line">Error: {body}</div>;
 }
 
 function propsEqual(a: AgentTimelineProps, b: AgentTimelineProps): boolean {

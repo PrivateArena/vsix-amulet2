@@ -142,6 +142,19 @@ body.animations-disabled .tl-tool.tl-running .tl-dot::after {
   background: var(--amulet-warning);
 }
 
+/* A failed reply: the error line states it in the error colour, the way the TUI does. */
+.tl-error .tl-dot {
+  background: var(--amulet-error);
+}
+
+.error-line {
+  color: var(--amulet-error);
+  /* An error string is quoted as sent: newlines are the provider's, and a long URL in it
+     must wrap instead of widening the turn. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Blinking caret shown while a reply is still empty (keyframes live in
    message-view.scss). */
 .tl-caret .caret-blink {
