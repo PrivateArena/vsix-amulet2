@@ -324,9 +324,11 @@ function ThinkingSection({
  * a body nobody needs while the list is being scanned. The newest one opens itself while the run
  * is going, which is the only thought the reader is watching.
  *
- * A `live` row is the response still streaming: a pulse instead of the brain glyph, and its text is
- * already the newest-first one-liner the card clipped from the stream tail, so the preview shows the
- * end of what the model has written rather than the beginning of a thought that is not finished.
+ * A `live` row is the response still streaming, and it is title-only: a pulse instead of the brain
+ * glyph, and a text that is the folded stream tail — one line by construction — so the preview already
+ * shows the end of what the model has written rather than the beginning of a thought that is not
+ * finished. A body under it would repeat that same one-liner in a second box, so the row holds no
+ * disclosure while it streams; the full text arrives with the settled trail, which is the row that opens.
  *
  * The disclosure follows the card's own idiom: `openByDefault` (the preference, or a row that is the newest one
  * while the run goes on) is the *default*, and a click is an override that survives the default changing under it —
@@ -349,7 +351,9 @@ function ThinkingRow({
   const redact = useRedact();
   const text = redact(entry.text);
   const [override, setOverride] = useState<boolean | null>(null);
-  const open = override ?? (openByDefault || (latest && running));
+  // A live row never opens: there is nothing to disclose beyond its title line, and the settled row
+  // that replaces it is the one holding the full thought.
+  const open = !live && (override ?? (openByDefault || (latest && running)));
   const toggle = () => setOverride(!open);
   // The preview is the thought's own first line, so it is the censored text — and the body below renders
   // `text` for the same reason: nothing here is ever handed back to the run.
@@ -360,17 +364,23 @@ function ThinkingRow({
     <li
       className={`sub-thought${open ? ' is-open' : ''}${live ? ' is-live' : ''}`}>
       <div
-        className="sub-call-row sub-thought-row sub-call-row-openable"
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={toggle}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggle();
-          }
-        }}>
+        className={`sub-call-row sub-thought-row${
+          live ? '' : ' sub-call-row-openable'
+        }`}
+        role={live ? undefined : 'button'}
+        tabIndex={live ? undefined : 0}
+        aria-expanded={live ? undefined : open}
+        onClick={live ? undefined : toggle}
+        onKeyDown={
+          live
+            ? undefined
+            : (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  toggle();
+                }
+              }
+        }>
         <span className="sub-call-state" aria-hidden>
           {live ? (
             <LoadingPulse

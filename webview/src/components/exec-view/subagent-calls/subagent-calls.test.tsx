@@ -285,6 +285,40 @@ describe('subagent card body', () => {
     expect(html).toContain('is-live');
   });
 
+  it('keeps a streaming thought to its title line until it settles', () => {
+    // The live row's text is the folded stream tail — one line by construction — so the preview already
+    // carries it, and a body under it would repeat the same one-liner in a second box. The full text
+    // belongs to the settled trail, which is the row that opens (the newest-first rule above).
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        phase: 'thinking',
+        stream: {
+          turn: 1,
+          ms: 3_000,
+          decodeMs: 2_000,
+          chars: 240,
+          outputTokens: 60,
+          estimated: true,
+          channel: 'thinking',
+          tail: 'so the bug is in the reducer',
+        },
+      },
+      calls: [],
+      tools: {},
+    });
+    // The tail rides the title line, with the pulse and the live marker…
+    expect(html).toContain('so the bug is in the reducer');
+    expect(html).toContain('is-live');
+    // …and nothing else: no body, no disclosure — the row is not a button while it streams.
+    expect(html).not.toContain('sub-thought-body');
+    expect(html).not.toContain('aria-expanded');
+    expect(html).not.toContain('role="button"');
+    expect(html).not.toContain('sub-call-row-openable');
+  });
+
   it('prints the call being typed as a live line, with the tool it names', () => {
     const withTool = body({
       toolCallId: 'P',

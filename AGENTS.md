@@ -483,7 +483,9 @@ not. Read this before adding anything to that card:
   built and **measured worse**: inside a card that is itself a row of a conversation, a box of arriving prose hides the
   one thing the reader wanted (what the child is writing _this second_) behind rows that were interesting a moment ago.
   The producer still ships a page (`pi-subagent/streaming.ts::STREAM_PREVIEW_CHARS = 1_200`) and the card prints the
-  newest line of it; do not re-window it here.
+  newest line of it; do not re-window it here. The live thought row follows the same rule to its end: it is
+  **title-only** — the folded tail IS its one line, so a body under it would repeat the one-liner in a second box —
+  and the full text arrives with the settled trail row, which is the one that opens.
 - **A running nested row stays a row.** A row is one ellipsized line and its body waits for the call to return: the
   settled `resultText` behind the disclosure, and nothing at all for a tool the runtime reports nothing about while it
   runs (`read`, `edit`, a third-party tool). A shell's output _does_ arrive early on `tool_execution_update` (verified
