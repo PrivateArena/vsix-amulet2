@@ -384,9 +384,31 @@ body.animations-disabled .sub-agent-dot {
   color: var(--amulet-fg-muted);
 }
 
-/* The join between the loud half and the quiet one. Written in CSS rather than in the markup so a
-   footer with no state (an unknown exit) does not lead with a stray separator. */
-.sub-agent-state + .sub-agent-stats::before {
+/*
+ * The window figure, which is the one number in this row a reader acts on: a child cannot compact, so how full
+ * its context is says how much of the run is left, and near the end it is the reason to stop the child while it
+ * still has something to report. Hence the tiers of the composer's own meter (PROJECT_OVERVIEW.webview.md,
+ * "What a subagent card is allowed to know"), and one line that never breaks in the middle of a fraction.
+ */
+.sub-agent-ctx {
+  color: var(--amulet-fg-muted);
+  white-space: nowrap;
+}
+
+.sub-agent-ctx.is-near {
+  color: var(--amulet-warning);
+}
+
+.sub-agent-ctx.is-full {
+  color: var(--amulet-error);
+  font-weight: 600;
+}
+
+/* The join between the parts of the footer. Written in CSS rather than in the markup so a footer that is missing
+   one of them (no state, or no window reported) does not lead or end on a stray separator. */
+.sub-agent-state + .sub-agent-stats::before,
+.sub-agent-state + .sub-agent-ctx::before,
+.sub-agent-ctx + .sub-agent-stats::before {
   content: '·';
   margin: 0 6px;
   color: var(--amulet-fg-faint);

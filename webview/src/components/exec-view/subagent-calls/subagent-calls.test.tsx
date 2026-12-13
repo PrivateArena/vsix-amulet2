@@ -596,6 +596,64 @@ describe('subagent card body', () => {
     expect(html).toContain('sub-agent-state is-done');
   });
 
+  it("shows how full the child's context window is", () => {
+    // A child cannot compact, so this is the figure that says how much of the run is left — and the reason a
+    // reader can still stop it while there is a report to get.
+    const html = body({
+      toolCallId: 'P',
+      status: 'running',
+      details: {
+        status: 'running',
+        title: 'Explore',
+        turns: 4,
+        contextUsage: { tokens: 172_000, contextWindow: 200_000, percent: 86 },
+      },
+      calls: [],
+      tools: {},
+    });
+    expect(html).toContain('sub-agent-ctx is-near');
+    expect(html).toContain('ctx 172.0k/200.0k (86%)');
+    // The window figure is its own part, so the bill keeps its own words: two questions, two numbers.
+    expect(html).toContain('sub-agent-stats');
+  });
+
+  it('states a nearly-full window as loudly as the composer meter states one', () => {
+    const tone = (percent: number) =>
+      body({
+        toolCallId: 'P',
+        status: 'running',
+        details: {
+          status: 'running',
+          turns: 1,
+          contextUsage: { tokens: 1_000, contextWindow: 1_000, percent },
+        },
+        calls: [],
+        tools: {},
+      });
+    expect(tone(12)).toContain('class="sub-agent-ctx"');
+    expect(tone(74)).toContain('sub-agent-ctx is-near');
+    expect(tone(91)).toContain('sub-agent-ctx is-full');
+  });
+
+  it('prints no window figure for a runtime that reports none', () => {
+    const html = body({
+      toolCallId: 'P',
+      status: 'done',
+      details: {
+        status: 'completed',
+        exit: 'done',
+        report: 'Two files.',
+        turns: 2,
+      },
+      calls: [],
+      report: 'Two files.',
+      tools: {},
+    });
+    // An older pi-subagent costs the card a figure, never a zero — and no empty part with a separator on it.
+    expect(html).not.toContain('sub-agent-ctx');
+    expect(html).toContain('sub-agent-stats');
+  });
+
   it('offers a link per artifact the runtime named', () => {
     const withLog = body({
       toolCallId: 'P',

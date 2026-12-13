@@ -7,9 +7,11 @@
  * typed as `unknown` in the protocol — so it is narrowed here and nowhere else.
  */
 import { asRecord, formatDuration, oneLine } from '../tool-display';
+import { formatTokens } from '../../../utils/format';
 import { redactText } from '../../../stores/privacy-store';
 import type {
   SubagentArtifactKind,
+  SubagentContextUsage,
   SubagentStream,
   Usage,
 } from '../../../../../shared/protocol';
@@ -18,6 +20,7 @@ import type {
 // repo convention); it is re-exported here so the reader, the rate maths and the tests name one type.
 export type {
   SubagentArtifactKind,
+  SubagentContextUsage,
   SubagentStream,
   Usage,
 } from '../../../../../shared/protocol';
@@ -91,6 +94,12 @@ export interface SubagentDetailsView {
    * reads both. Absent until the first response ends.
    */
   usage?: Usage;
+  /**
+   * How full the child's own context window is — the room a run has left, since a child cannot compact. Not the
+   * bill above it: `usage` re-counts a prompt sent every turn, this counts the context once (`context-usage.ts` in
+   * pi-subagent). Absent on an older runtime, which is no figure to print rather than an empty window.
+   */
+  contextUsage?: SubagentContextUsage;
   /** Name of the tool the child is calling right now, for the live line. */
   activity?: string;
   elapsedMs?: number;
@@ -245,6 +254,32 @@ function usageOf(value: unknown): Usage | undefined {
   return usage;
 }
 
+/**
+ * How full the child's window is, narrowed.
+ *
+ * The denominator is the half that cannot be missing: a payload with no window is a numerator with nothing to
+ * compare it against, and "45 000 tokens" means nothing about a limit the card does not know. The two nullable
+ * halves degrade together — pi-subagent sends `tokens: null` and `percent: null` for a context it cannot count
+ * yet, and a payload that reports a count with no percent gets the division pi itself would have done, which is
+ * arithmetic on reported figures rather than an invented state.
+ */
+function contextOf(value: unknown): SubagentContextUsage | undefined {
+  const raw = asRecord(value);
+  const contextWindow = num(raw.contextWindow);
+  if (contextWindow == null || contextWindow <= 0) return undefined;
+  const tokens = num(raw.tokens);
+  if (tokens == null) return { tokens: null, contextWindow, percent: null };
+  const reported = num(raw.percent);
+  return {
+    tokens: Math.max(0, tokens),
+    contextWindow,
+    percent:
+      reported != null
+        ? Math.max(0, reported)
+        : Math.round((Math.max(0, tokens) / contextWindow) * 100),
+  };
+}
+
 /** An unknown string is not a phase: a card must not invent a state the runtime never reported. */
 function phaseOf(value: unknown): SubagentPhase | undefined {
   return value === 'thinking' ||
@@ -307,6 +342,7 @@ export function readSubagentDetails(
     generated: generatedOf(raw.generated),
     stream: streamOf(raw.stream),
     usage: usageOf(raw.usage),
+    contextUsage: contextOf(raw.contextUsage),
     activity: str(raw.activity),
     phase: phaseOf(raw.phase),
     elapsedMs: num(raw.elapsedMs),
@@ -376,6 +412,51 @@ export function subagentTokensText(details: SubagentDetailsView): string {
   if (total >= 1_000_000) return `${(total / 1_000_000).toFixed(1)}M token`;
   if (total >= 1000) return `${(total / 1000).toFixed(1)}k token`;
   return `${total} token`;
+}
+
+/**
+ * The two tiers of window pressure, and the same thresholds the composer's context meter paints the parent at
+ * (`input-bar/ctx-meter/context-stats.tsx`): a child approaching its wall and a parent approaching theirs should
+ * look the same, because they mean the same thing to the reader — stop adding to it.
+ */
+export const CONTEXT_NEAR_PERCENT = 70;
+export const CONTEXT_FULL_PERCENT = 90;
+
+/** How loudly the footer states the window figure. */
+export type SubagentContextTone = 'near' | 'full';
+
+/**
+ * `ctx 12.3k/200.0k (6%)` — the child's context as the composer's meter says the parent's: tokens used, tokens
+ * available, the share between them. The reader has to be able to compare a child to its own session, which is
+ * why this repeats the denominator instead of printing only the percent.
+ *
+ * Nothing when there is no reading, and nothing when the runtime reported a window it could not yet say anything
+ * about: a figure beside a limit is the one number a card must never estimate. Unlike the bill ({@link
+ * subagentTokensText}), which counts a prompt re-sent every turn, this counts the context once.
+ */
+export function subagentContextText(details: SubagentDetailsView): string {
+  const usage = details.contextUsage;
+  if (!usage || usage.tokens == null) return '';
+  const percent =
+    usage.percent ?? Math.round((usage.tokens / usage.contextWindow) * 100);
+  return `ctx ${formatTokens(usage.tokens)}/${formatTokens(
+    usage.contextWindow,
+  )} (${percent}%)`;
+}
+
+/**
+ * Which tone the window figure deserves, or null when it is the ordinary state of a run and needs no colour of
+ * its own. Null also when there is nothing to warn about because nothing was reported — the same silence as a
+ * runtime that sends no `contextUsage` at all.
+ */
+export function subagentContextTone(
+  details: SubagentDetailsView,
+): SubagentContextTone | null {
+  const percent = details.contextUsage?.percent;
+  if (percent == null) return null;
+  if (percent >= CONTEXT_FULL_PERCENT) return 'full';
+  if (percent >= CONTEXT_NEAR_PERCENT) return 'near';
+  return null;
 }
 
 /**

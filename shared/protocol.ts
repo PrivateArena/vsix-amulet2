@@ -186,6 +186,28 @@ export interface SubagentStream {
 }
 
 /**
+ * How full a subagent child's own context window is — the mirror of `pi-subagent/context-usage.ts`, and of pi's
+ * `ContextUsage`, which is what the parent's own `get_session_stats.contextUsage` answer carries. The same three
+ * names on both sides on purpose: the card and the composer meter then read one arithmetic, and a human can
+ * compare a child to its parent.
+ *
+ * A child is started with compaction off, so this figure only grows: it is how a reader sees a run running out of
+ * room and stops it while there is still a report to get. It is **not** the bill (`details.usage`), which re-counts
+ * a prompt sent every turn and can pass the window many times over without the context ever being full.
+ *
+ * `tokens` and `percent` are `null` when the runtime knows the window but not what is in it, and the whole field
+ * is absent on an older pi-subagent — which is no figure to print, never a zero.
+ */
+export interface SubagentContextUsage {
+  /** Tokens the child's next request would need; `null` when the runtime cannot tell yet. */
+  tokens: number | null;
+  /** The context window of the model the child runs on — always known, or there is no reading. */
+  contextWindow: number;
+  /** {@link tokens} as a whole percent of {@link contextWindow}; `null` when `tokens` is. May pass 100. */
+  percent: number | null;
+}
+
+/**
  * Which file of a subagent run a control is asking for. The three artifacts pi-subagent may name in
  * `details`, and the only three a card may offer: the child's own transcript, its harness run log
  * (`subagent.debugLog`), and the report spilled beside the transcript (`<transcript>.report.md`, settled runs

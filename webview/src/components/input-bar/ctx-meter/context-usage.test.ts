@@ -119,6 +119,35 @@ describe('contextUsageOf', () => {
     });
   });
 
+  it('holds the runtime figure across a tool call, then follows the next request', () => {
+    // A tool call is the case the meter cannot read off its own transcript: the reply has stopped streaming (so
+    // there is no live figure), and the result the call just produced is not in the runtime's answer either —
+    // `get_session_stats` counts persisted messages, and the host pushes on `turn_end`. So the ring holds still
+    // rather than dropping to the finished message's count, which is smaller than the context the call left.
+    const before = contextUsageOf(
+      stats({ tokens: 117_500, contextWindow: 200_000, percent: 58.75 }),
+      [assistant(false, usage(110_000, 200, 110_200))],
+    );
+    expect(before).toEqual({
+      tokens: 117_500,
+      contextWindow: 200_000,
+      percent: 59,
+      live: false,
+    });
+    // The next request carries the result, and the first delta that reports usage says so: the meter moves at the
+    // same moment the provider's own count does, not one turn late.
+    const after = contextUsageOf(
+      stats({ tokens: 117_500, contextWindow: 200_000, percent: 58.75 }),
+      [
+        assistant(false, usage(110_000, 200, 110_200)),
+        assistant(true, usage(160_000, 10, 160_010)),
+      ],
+    );
+    expect(after?.tokens).toBe(160_010);
+    expect(after?.percent).toBe(80);
+    expect(after?.live).toBe(true);
+  });
+
   it('follows the streaming message instead of the stale baseline', () => {
     const view = contextUsageOf(
       stats({ tokens: 1000, contextWindow: 10_000, percent: 10 }),

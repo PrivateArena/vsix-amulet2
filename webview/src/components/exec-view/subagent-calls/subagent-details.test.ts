@@ -6,6 +6,8 @@ import {
   readSubagentDetails,
   resolveSubagentCard,
   subagentArtifacts,
+  subagentContextText,
+  subagentContextTone,
   subagentMetaLine,
   subagentPrompt,
   subagentStatusOf,
@@ -461,6 +463,105 @@ describe('subagentMetaLine', () => {
         'Stopped by user: the subagent was stopped before it reported.',
     });
     expect(details?.stoppedBy).toContain('was stopped before it reported');
+  });
+});
+
+describe('the context window figure', () => {
+  const usage = {
+    tokens: 172_000,
+    contextWindow: 200_000,
+    percent: 86,
+  };
+
+  it('reads the three names the runtime reports', () => {
+    const view = readSubagentDetails({ report: 'ok', contextUsage: usage });
+    expect(view?.contextUsage).toEqual(usage);
+  });
+
+  it('divides what it was given, but never invents a window', () => {
+    // A count with no percent is one division away (`contextUsageOf` does the same for the parent's meter), so the
+    // card does the arithmetic the runtime would have done rather than printing a bare number.
+    expect(
+      readSubagentDetails({
+        report: 'ok',
+        contextUsage: { tokens: 20_000, contextWindow: 200_000 },
+      })?.contextUsage,
+    ).toEqual({ tokens: 20_000, contextWindow: 200_000, percent: 10 });
+    // No denominator, nothing to compare the count against: the reading is refused outright.
+    expect(
+      readSubagentDetails({ report: 'ok', contextUsage: { tokens: 20_000 } })
+        ?.contextUsage,
+    ).toBeUndefined();
+    expect(
+      readSubagentDetails({
+        report: 'ok',
+        contextUsage: { tokens: 1, contextWindow: 0, percent: 0 },
+      })?.contextUsage,
+    ).toBeUndefined();
+    expect(
+      readSubagentDetails({ report: 'ok', contextUsage: 'yes' })?.contextUsage,
+    ).toBeUndefined();
+    expect(readSubagentDetails({ report: 'ok' })?.contextUsage).toBeUndefined();
+  });
+
+  it('keeps a window the runtime cannot fill in', () => {
+    // pi reports `tokens: null` between a compaction and the next response; the child has the same gap before its
+    // first reply, and a card prints nothing rather than an empty context.
+    expect(
+      readSubagentDetails({
+        report: 'ok',
+        contextUsage: { tokens: null, contextWindow: 200_000, percent: null },
+      })?.contextUsage,
+    ).toEqual({ tokens: null, contextWindow: 200_000, percent: null });
+  });
+
+  it('says tokens used, tokens available, and the share between them', () => {
+    // The denominator is repeated rather than left as a percent so a reader can compare a child to its own session.
+    expect(subagentContextText({ contextUsage: usage })).toBe(
+      'ctx 172.0k/200.0k (86%)',
+    );
+    expect(
+      subagentContextText({
+        contextUsage: { tokens: 61_000, contextWindow: 1_000_000, percent: 6 },
+      }),
+    ).toBe('ctx 61.0k/1.0M (6%)');
+    expect(
+      subagentContextText({
+        contextUsage: { tokens: 0, contextWindow: 200_000, percent: 0 },
+      }),
+    ).toBe('ctx 0/200.0k (0%)');
+    // Nothing reported, nothing printed — and never a zero standing in for a missing reading.
+    expect(subagentContextText({})).toBe('');
+    expect(
+      subagentContextText({
+        contextUsage: { tokens: null, contextWindow: 200_000, percent: null },
+      }),
+    ).toBe('');
+  });
+
+  it('warns at the tiers the composer meter warns at', () => {
+    expect(subagentContextTone({})).toBeNull();
+    expect(
+      subagentContextTone({ contextUsage: { ...usage, percent: 12 } }),
+    ).toBeNull();
+    expect(
+      subagentContextTone({ contextUsage: { ...usage, percent: 69 } }),
+    ).toBeNull();
+    expect(
+      subagentContextTone({ contextUsage: { ...usage, percent: 70 } }),
+    ).toBe('near');
+    expect(
+      subagentContextTone({ contextUsage: { ...usage, percent: 90 } }),
+    ).toBe('full');
+    // Past the window is the state the warning exists for, and it does not get clamped away.
+    expect(
+      subagentContextTone({ contextUsage: { ...usage, percent: 104 } }),
+    ).toBe('full');
+    expect(
+      subagentContextTone({
+        contextUsage: { tokens: null, contextWindow: 200_000, percent: null },
+      }),
+    ).toBeNull();
   });
 });
 

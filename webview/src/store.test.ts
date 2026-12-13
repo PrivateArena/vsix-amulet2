@@ -9,6 +9,11 @@ import type {
 } from '../../shared/protocol';
 import { asToolCall } from '../../shared/blocks';
 import { parseStreamingToolArgs } from '../../shared/tool-args';
+import {
+  resolveSubagentCard,
+  subagentContextText,
+  subagentContextTone,
+} from './components/exec-view/subagent-calls/subagent-details';
 import { applyContextEdits, initialState, reducer } from './store';
 import type { ChatState } from './store';
 
@@ -1344,6 +1349,78 @@ describe('reducer — nested (subagent) tool calls', () => {
         truncated: true,
       },
     });
+  });
+
+  it("carries the child's context window figure to the card, live and settled", () => {
+    // `details.contextUsage` is the room a child has left: a child is started with compaction off, so the figure
+    // only grows, and a reader who sees it near the end can stop the run while there is still a report to get.
+    // Nothing else on this wire says it — the child's token deltas never reach the pipe, and `details.usage` is
+    // the bill of a run that re-sends its prompt every turn, which can pass the window many times over.
+    let s = reducer(initialState, event(start));
+    s = reducer(
+      s,
+      event({
+        type: 'tool_execution_update',
+        toolCallId: PARENT,
+        toolName: 'subagent',
+        partialResult: {
+          content: [{ type: 'text', text: 'subagent running · turn 6' }],
+          details: {
+            status: 'running',
+            role: 'explore',
+            usage: {
+              input: 140_000,
+              output: 2_000,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 142_000,
+            },
+            contextUsage: {
+              tokens: 150_000,
+              contextWindow: 200_000,
+              percent: 75,
+            },
+          },
+        },
+      }),
+    );
+    expect(s.tools[PARENT].details).toMatchObject({
+      contextUsage: { tokens: 150_000, contextWindow: 200_000, percent: 75 },
+    });
+
+    // The settled payload replaces the live one, so the figure has to be re-reported for the card that stays on
+    // screen: how close a run came is what tells a thin report from a cut-off one.
+    s = reducer(
+      s,
+      event({
+        type: 'tool_execution_end',
+        toolCallId: PARENT,
+        toolName: 'subagent',
+        result: {
+          content: [
+            { type: 'text', text: '[subagent explore · DONE]\n\nTwo files.' },
+          ],
+          details: {
+            status: 'completed',
+            exit: 'done',
+            report: 'Two files.',
+            contextUsage: {
+              tokens: 184_000,
+              contextWindow: 200_000,
+              percent: 92,
+            },
+          },
+        },
+        isError: false,
+      }),
+    );
+    expect(s.tools[PARENT].details).toMatchObject({
+      contextUsage: { tokens: 184_000, contextWindow: 200_000, percent: 92 },
+    });
+    // What the card makes of it: tokens used, tokens available, and the tier the footer prints it in.
+    const card = resolveSubagentCard('subagent', s.tools[PARENT].details, {});
+    expect(card && subagentContextText(card)).toBe('ctx 184.0k/200.0k (92%)');
+    expect(card && subagentContextTone(card)).toBe('full');
   });
 
   it('carries the generation counters to the card, live and settled', () => {

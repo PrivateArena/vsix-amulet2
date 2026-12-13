@@ -27,6 +27,8 @@ import {
 } from '../tool-display';
 import {
   subagentArtifacts,
+  subagentContextText,
+  subagentContextTone,
   subagentMetaLine,
   subagentStatusOf,
   subagentTailLine,
@@ -126,6 +128,10 @@ export function SubagentCalls({
   const rate = useSubagentRate(details, running);
   const meta = subagentMetaLine(details, running, subagentRateText(rate));
   const state = subagentStatusOf(details, running);
+  // How full the child's window is, and how loudly to say it: a child cannot compact, so this is the figure that
+  // says how much of the run is left — and when it is nearly out, when to stop it and ask for the report.
+  const ctx = subagentContextText(details);
+  const ctxTone = subagentContextTone(details);
   const redact = useRedact();
   // The response in flight, placed by its own channel — never interleaved into the nested-call list,
   // which is anchored by call ids a thinking block or a report sentence does not have (PROJECT_OVERVIEW.webview.md, "What a subagent card is allowed to know").
@@ -209,13 +215,19 @@ export function SubagentCalls({
           <MdRender>{report}</MdRender>
         </div>
       )}
-      {(state || meta || artifacts.length > 0) && (
+      {(state || meta || ctx || artifacts.length > 0) && (
         <div className="sub-agent-meta">
           <span className="sub-agent-summary">
             {state && (
               <span className={`sub-agent-state is-${state.tone}`}>
                 <span className="sub-agent-dot" aria-hidden />
                 {state.text}
+              </span>
+            )}
+            {ctx && (
+              <span
+                className={`sub-agent-ctx${ctxTone ? ` is-${ctxTone}` : ''}`}>
+                {ctx}
               </span>
             )}
             {meta && <span className="sub-agent-stats">{meta}</span>}
