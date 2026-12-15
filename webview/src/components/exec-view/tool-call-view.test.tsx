@@ -442,6 +442,96 @@ describe('a finished subagent card', () => {
   });
 });
 
+describe('the subagent scheduling badge', () => {
+  const subagentTool = (
+    details: Record<string, unknown>,
+    status: ToolExec['status'],
+  ): ToolExec =>
+    ({
+      toolCallId: 'P',
+      toolName: 'subagent',
+      status,
+      args: { task: 'find the gate' },
+      details,
+      ...(status === 'running' ? { startedAt: Date.now() } : {}),
+    }) as ToolExec;
+
+  it('badges a live card with the batch it was admitted into', () => {
+    const html = card({
+      name: 'subagent',
+      tool: subagentTool(
+        {
+          status: 'running',
+          displayName: 'Explore',
+          role: 'explore',
+          executionMode: 'parallel',
+          maxConcurrent: 3,
+          activeRuns: 2,
+        },
+        'running',
+      ),
+    });
+    expect(html).toContain('exec-schedule-badge');
+    expect(html).toContain('parallel 2/3');
+    // Beside the title, in the header's trailing area — where a running batch is read from.
+    expect(html.indexOf('exec-summary')).toBeLessThan(
+      html.indexOf('exec-schedule-badge'),
+    );
+    expect(html.indexOf('exec-schedule-badge')).toBeLessThan(
+      html.indexOf('exec-actions'),
+    );
+  });
+
+  it('keeps the badge on a settled card, and states the mode without counts it does not need', () => {
+    const sequential = card({
+      name: 'subagent',
+      tool: subagentTool(
+        {
+          status: 'completed',
+          exit: 'done',
+          displayName: 'Explore',
+          role: 'explore',
+          executionMode: 'sequential',
+        },
+        'done',
+      ),
+    });
+    expect(sequential).toContain('exec-schedule-badge');
+    expect(sequential).toContain('>sequential<');
+
+    const parallel = card({
+      name: 'subagent',
+      tool: subagentTool(
+        {
+          status: 'completed',
+          exit: 'done',
+          displayName: 'Explore',
+          role: 'explore',
+          executionMode: 'parallel',
+        },
+        'done',
+      ),
+    });
+    expect(parallel).toContain('>parallel<');
+  });
+
+  it('wears no badge for a runtime that reports no mode', () => {
+    // The older pi-subagent payload: a card with no scheduling field wears no chip, never a guessed mode.
+    const html = card({
+      name: 'subagent',
+      tool: subagentTool(
+        {
+          status: 'completed',
+          exit: 'done',
+          report: 'The gate lives in pi-gate/policy.ts.',
+        },
+        'done',
+      ),
+    });
+    expect(html).not.toContain('exec-schedule-badge');
+  });
+});
+
 describe('read card line window', () => {
   const readTool = (args: Record<string, unknown>): ToolExec => ({
     toolCallId: 'r1',

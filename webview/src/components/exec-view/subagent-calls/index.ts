@@ -9,11 +9,13 @@ export {
   subagentArtifacts,
   subagentMetaLine,
   subagentPrompt,
+  subagentSchedulingText,
   subagentStatusOf,
 } from './subagent-details';
 export type {
   SubagentArtifactKind,
   SubagentDetailsView,
+  SubagentExecutionMode,
   SubagentPhase,
   SubagentReasoningTurn,
   SubagentStatus,

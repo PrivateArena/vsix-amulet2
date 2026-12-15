@@ -10,6 +10,7 @@ import {
   subagentContextTone,
   subagentMetaLine,
   subagentPrompt,
+  subagentSchedulingText,
   subagentStatusOf,
   subagentTailLine,
   subagentTokensText,
@@ -618,6 +619,134 @@ describe('subagentStatusOf', () => {
   it('says nothing when the payload reports no state', () => {
     expect(subagentStatusOf({}, false)).toBeNull();
     expect(subagentStatusOf({ status: 'running' }, false)).toBeNull();
+  });
+});
+
+describe('the scheduling badge', () => {
+  it('reads the mode and the roster the runtime reported', () => {
+    const view = readSubagentDetails({
+      status: 'running',
+      displayName: 'Explore',
+      role: 'explore',
+      executionMode: 'parallel',
+      maxConcurrent: 3,
+      activeRuns: 2,
+    });
+    expect(view).toMatchObject({
+      executionMode: 'parallel',
+      maxConcurrent: 3,
+      activeRuns: 2,
+    });
+    const sequential = readSubagentDetails({
+      status: 'running',
+      displayName: 'Explore',
+      role: 'explore',
+      executionMode: 'sequential',
+    });
+    expect(sequential?.executionMode).toBe('sequential');
+    // A runtime that predates the field reports nothing — and the card invents no mode.
+    expect(
+      readSubagentDetails({ displayName: 'Explore', role: 'explore' })
+        ?.executionMode,
+    ).toBeUndefined();
+  });
+
+  it('refuses a mode or a count it cannot read', () => {
+    // An unknown mode string is not a mode.
+    expect(
+      readSubagentDetails({ report: 'ok', executionMode: 'batched' })
+        ?.executionMode,
+    ).toBeUndefined();
+    // The roster only travels with parallel: counts beside another mode are not read.
+    const withSequential = readSubagentDetails({
+      report: 'ok',
+      executionMode: 'sequential',
+      maxConcurrent: 3,
+      activeRuns: 2,
+    });
+    expect(withSequential?.executionMode).toBe('sequential');
+    expect(withSequential?.maxConcurrent).toBeUndefined();
+    expect(withSequential?.activeRuns).toBeUndefined();
+    // …and neither are counts that arrived with no mode at all.
+    const noMode = readSubagentDetails({
+      report: 'ok',
+      maxConcurrent: 3,
+      activeRuns: 2,
+    });
+    expect(noMode?.executionMode).toBeUndefined();
+    expect(noMode?.maxConcurrent).toBeUndefined();
+    expect(noMode?.activeRuns).toBeUndefined();
+    // A half-count is not a count: a string is no number, and zero is no roster.
+    const half = readSubagentDetails({
+      report: 'ok',
+      executionMode: 'parallel',
+      maxConcurrent: '3',
+      activeRuns: 0,
+    });
+    expect(half?.executionMode).toBe('parallel');
+    expect(half?.maxConcurrent).toBeUndefined();
+    expect(half?.activeRuns).toBeUndefined();
+  });
+
+  it('badges the mode, with the roster when both halves arrived', () => {
+    expect(
+      subagentSchedulingText({
+        executionMode: 'parallel',
+        maxConcurrent: 3,
+        activeRuns: 2,
+      }),
+    ).toBe('parallel 2/3');
+    // One half missing: the mode alone, never a guessed denominator.
+    expect(subagentSchedulingText({ executionMode: 'parallel' })).toBe(
+      'parallel',
+    );
+    expect(
+      subagentSchedulingText({ executionMode: 'parallel', maxConcurrent: 3 }),
+    ).toBe('parallel');
+    expect(
+      subagentSchedulingText({ executionMode: 'parallel', activeRuns: 2 }),
+    ).toBe('parallel');
+    expect(subagentSchedulingText({ executionMode: 'sequential' })).toBe(
+      'sequential',
+    );
+    // No mode, no badge — the silence an older runtime gets.
+    expect(subagentSchedulingText({})).toBe('');
+  });
+
+  it('carries the mode through the card view, and stays silent on the name fallback', () => {
+    // The live payload a running card folds, and the settled one it keeps.
+    const live = resolveSubagentCard(
+      'subagent',
+      {
+        status: 'running',
+        displayName: 'Explore',
+        role: 'explore',
+        executionMode: 'parallel',
+        maxConcurrent: 3,
+        activeRuns: 2,
+      },
+      { task: 'find the gate' },
+    );
+    expect(live ? subagentSchedulingText(live) : '').toBe('parallel 2/3');
+    const settled = resolveSubagentCard(
+      'subagent',
+      {
+        status: 'completed',
+        exit: 'done',
+        displayName: 'Explore',
+        role: 'explore',
+        executionMode: 'sequential',
+      },
+      { task: 'find the gate' },
+    );
+    expect(settled ? subagentSchedulingText(settled) : '').toBe('sequential');
+    // The arguments-streaming fallback has no details yet, so it wears no badge.
+    const streaming = resolveSubagentCard('subagent', undefined, {
+      task: 'find the gate',
+    });
+    expect(
+      streaming ? subagentSchedulingText(streaming) : '',
+    ).toBe('');
   });
 });
 

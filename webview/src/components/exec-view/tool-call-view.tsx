@@ -55,6 +55,7 @@ import {
   cleanReport,
   resolveSubagentCard,
   subagentPrompt,
+  subagentSchedulingText,
   type SubagentDetailsView,
 } from './subagent-calls';
 import { WriteStream, writeLineBadge } from './write-stream';
@@ -257,6 +258,10 @@ function ExecBlockView({
   // A subagent card is identified by the `details` payload the tool reports, not by
   // its name, so a renamed or third-party subagent tool still renders correctly.
   const subagent = resolveSubagentCard(name, tool?.details, effectiveArgs);
+  // The batch this call was admitted into, when the runtime reported one: the chip the header wears
+  // beside the title while a batch runs, and the one figure that says why several cards move at once.
+  // Empty on an older payload — the card wears no badge rather than a mode it was never told.
+  const scheduling = subagent ? subagentSchedulingText(subagent) : '';
   // Images the call returned, still only as references: the tiles fetch their bytes when
   // (and only when) the reader opens the card.
   const images = tool?.images;
@@ -407,6 +412,9 @@ function ExecBlockView({
             )}
           </button>
         </Tooltip>
+        {scheduling && (
+          <span className="exec-schedule-badge">{scheduling}</span>
+        )}
         {(duration || copyText || live || writeCount || tool) && (
           <span className="exec-actions">
             {writeCount && (

@@ -38,6 +38,14 @@ export const SUBAGENT_TITLE = 'Launch Subagent';
  */
 export type SubagentPhase = 'thinking' | 'writing' | 'calling' | 'finalReport';
 
+/**
+ * How the pi runtime scheduled this call when it admitted it: `"parallel"` means the model may issue
+ * several subagent calls in one message and they run together (up to `maxConcurrent` of them);
+ * `"sequential"` means one child at a time. Absent on a runtime that predates the field — the card
+ * wears no badge rather than a mode it was never told.
+ */
+export type SubagentExecutionMode = 'parallel' | 'sequential';
+
 /** One turn of the child's reasoning. The turn number is what places it against the call list. */
 export interface SubagentReasoningTurn {
   turn: number;
@@ -105,6 +113,18 @@ export interface SubagentDetailsView {
   elapsedMs?: number;
   /** Live phase, while the run is going. Absent on an older pi-subagent. */
   phase?: SubagentPhase;
+  /**
+   * The batch scheduling in force when this call was admitted — the header badge's mode. The roster
+   * below only travels with `"parallel"`; all three are absent on an older runtime, which is no badge.
+   */
+  executionMode?: SubagentExecutionMode;
+  /** When `executionMode` is `"parallel"`: how many children may run at once — the badge's denominator. */
+  maxConcurrent?: number;
+  /**
+   * When `executionMode` is `"parallel"`: how many subagent runs were active at admission, this one
+   * included — the badge's numerator.
+   */
+  activeRuns?: number;
   /**
    * What the child was thinking, turn by turn — a **bounded** view (pi-subagent keeps the newest turns and
    * says so in {@link reasoningTruncated}). The transcript behind {@link childSessionFile} is the complete
@@ -290,6 +310,17 @@ function phaseOf(value: unknown): SubagentPhase | undefined {
     : undefined;
 }
 
+/** An unknown string is not a scheduling mode: a card must not invent a mode the runtime never reported. */
+function modeOf(value: unknown): SubagentExecutionMode | undefined {
+  return value === 'parallel' || value === 'sequential' ? value : undefined;
+}
+
+/** A roster count: a positive number, or nothing. A half-count is not a figure the badge may print. */
+function countOf(value: unknown): number | undefined {
+  const n = num(value);
+  return n != null && n > 0 ? n : undefined;
+}
+
 /**
  * The reasoning trail, narrowed. Each entry needs a thought and a turn to belong to; anything else is
  * dropped rather than rendered, because a row that opens onto nothing is a control that reads as broken.
@@ -328,6 +359,13 @@ export function readSubagentDetails(
     (str(raw.displayName) !== undefined && str(raw.role) !== undefined);
   if (!looksLikeSubagent) return null;
   const reasoning = reasoningOf(raw.reasoning);
+  const executionMode = modeOf(raw.executionMode);
+  // The roster only exists under parallel scheduling: a count that arrived beside another mode — or
+  // no mode at all — is not a figure this card may print, the same silence as an unreadable field.
+  const maxConcurrent =
+    executionMode === 'parallel' ? countOf(raw.maxConcurrent) : undefined;
+  const activeRuns =
+    executionMode === 'parallel' ? countOf(raw.activeRuns) : undefined;
 
   return {
     title: str(pendant.title) ?? str(raw.displayName),
@@ -345,6 +383,9 @@ export function readSubagentDetails(
     contextUsage: contextOf(raw.contextUsage),
     activity: str(raw.activity),
     phase: phaseOf(raw.phase),
+    executionMode,
+    maxConcurrent,
+    activeRuns,
     elapsedMs: num(raw.elapsedMs),
     reasoning: reasoning?.turns,
     reasoningTruncated: reasoning?.truncated,
@@ -573,6 +614,27 @@ function callingText(activity: string | undefined): string {
   return activity && activity !== 'thinking'
     ? `Calling ${activity}…`
     : 'Working…';
+}
+
+/**
+ * The chip the card's header wears: how the runtime scheduled this call when it admitted it.
+ *
+ * `parallel 2/3` — the numerator: the runs that were active at admission (`activeRuns`); the
+ * denominator: how many may run at once (`maxConcurrent`) — when the payload reported the pair;
+ * `parallel` when the mode arrived without the roster; `sequential` for one child at a time. Nothing
+ * when the payload names no mode (a runtime that predates the field): a card never invents a mode,
+ * the same silence as every other field it was not told.
+ */
+export function subagentSchedulingText(
+  details: SubagentDetailsView,
+): string {
+  if (details.executionMode === 'sequential') return 'sequential';
+  if (details.executionMode !== 'parallel') return '';
+  const active = details.activeRuns;
+  const max = details.maxConcurrent;
+  return active != null && max != null
+    ? `parallel ${active}/${max}`
+    : 'parallel';
 }
 
 /**

@@ -796,6 +796,28 @@ body.animations-disabled .exec-stream-caret {
   border-color: var(--amulet-error-border);
 }
 
+/*
+ * How the runtime scheduled this subagent call (`details.executionMode`): the batch the child was
+ * admitted into, readable with the card collapsed — the one figure that says why several subagent
+ * cards are moving at once. The same chip anatomy as the context badge above, in the header's
+ * trailing area beside the elapsed time, and muted ink: it describes the schedule, not an outcome.
+ */
+.exec-header .exec-schedule-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 0 7px;
+  min-height: var(--amulet-tool-summary-control-height);
+  border: 1px solid var(--amulet-border-subtle);
+  border-radius: var(--amulet-radius-pill);
+  background: var(--amulet-surface-subtle);
+  color: var(--amulet-muted);
+  font-size: var(--amulet-tool-summary-label-size);
+  line-height: var(--amulet-line-body);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* The menu is anchored on this button, so it stays lit while its menu is open. */
 .exec-header .exec-action[aria-expanded='true'] {
   opacity: 1;
