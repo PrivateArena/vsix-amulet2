@@ -133,6 +133,52 @@ unix('runPackageCommand', () => {
     expect(result.exitCode).toBeNull();
     expect(result.output).toContain('cannot start with');
   });
+
+  it('updates one package without -l, because pi update resolves identity itself', async () => {
+    const result = await runPackageCommand({
+      config: config(fakePi('echo "args: $*"')),
+      dirs: freshDirs(),
+      op: 'update',
+      source: 'npm:demo',
+      scope: 'user',
+      opId: 4,
+    });
+    // No `-l`: `pi update` walks both settings files and matches the source by package
+    // identity (`package-manager.js` `update()`). The scope only answers the trust flag.
+    expect(result.output).toContain('update --extension npm:demo -na');
+    expect(result.output).not.toContain('-l');
+  });
+
+  it('updates every package when no source is named', async () => {
+    const result = await runPackageCommand({
+      config: config(fakePi('echo "args: $*"')),
+      dirs: freshDirs(),
+      op: 'update',
+      source: '',
+      scope: 'project', // a trusted folder: the run may read the project's declarations
+      opId: 5,
+    });
+    expect(result.output).toContain('update --extensions -a');
+  });
+
+  it('refuses a project-scoped update pi would not even read', async () => {
+    const dirs = freshDirs();
+    writeFileSync(
+      dirs.projectFile,
+      JSON.stringify({ packages: ['npm:demo'] }),
+      'utf8',
+    );
+    const result = await runPackageCommand({
+      config: config(fakePi('echo SHOULD_NOT_RUN')),
+      dirs,
+      op: 'update',
+      source: 'npm:demo',
+      scope: 'project',
+      opId: 6,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('trusted');
+  });
 });
 
 describe('togglePackage', () => {
@@ -252,6 +298,107 @@ describe('listPackages', () => {
     const result = listPackages({ dirs, baseline: null, requestId: 1 });
     expect(result.packages).toEqual([]);
     expect(result.errors.join(' ')).toContain('settings.json');
+  });
+});
+
+describe('packagesFingerprintOf — installed content', () => {
+  it('follows the npm checkout without a settings write', () => {
+    const dirs = freshDirs();
+    writeFileSync(
+      dirs.userFile,
+      JSON.stringify({ packages: ['npm:demo'] }),
+      'utf8',
+    );
+    const checkout = join(dirs.agentDir, 'npm', 'node_modules', 'demo');
+    mkdirSync(checkout, { recursive: true });
+    writeFileSync(
+      join(checkout, 'package.json'),
+      JSON.stringify({ version: '1.0.0' }),
+      'utf8',
+    );
+
+    const baseline = packagesFingerprintOf(dirs);
+    expect(listPackages({ dirs, baseline, requestId: 1 }).reloadRequired).toBe(
+      false,
+    );
+
+    // The whole point: `pi update` in a terminal moves the checkout and never touches
+    // settings.json, and the running child is now behind anyway.
+    writeFileSync(
+      join(checkout, 'package.json'),
+      JSON.stringify({ version: '1.1.0' }),
+      'utf8',
+    );
+    expect(listPackages({ dirs, baseline, requestId: 2 }).reloadRequired).toBe(
+      true,
+    );
+  });
+
+  it('follows a git HEAD through the loose ref', () => {
+    const dirs = freshDirs();
+    writeFileSync(
+      dirs.userFile,
+      JSON.stringify({ packages: ['git:github.com/o/r'] }),
+      'utf8',
+    );
+    const repo = join(dirs.agentDir, 'git', 'github.com', 'o', 'r');
+    const refs = join(repo, '.git', 'refs', 'heads');
+    mkdirSync(refs, { recursive: true });
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    writeFileSync(join(refs, 'main'), `${'a'.repeat(40)}\n`);
+
+    const baseline = packagesFingerprintOf(dirs);
+    expect(listPackages({ dirs, baseline, requestId: 1 }).reloadRequired).toBe(
+      false,
+    );
+
+    writeFileSync(join(refs, 'main'), `${'b'.repeat(40)}\n`);
+    expect(listPackages({ dirs, baseline, requestId: 2 }).reloadRequired).toBe(
+      true,
+    );
+  });
+
+  it('follows a git HEAD stored in packed-refs', () => {
+    const dirs = freshDirs();
+    writeFileSync(
+      dirs.userFile,
+      JSON.stringify({ packages: ['git:github.com/o/r'] }),
+      'utf8',
+    );
+    const git = join(dirs.agentDir, 'git', 'github.com', 'o', 'r', '.git');
+    mkdirSync(git, { recursive: true });
+    writeFileSync(join(git, 'HEAD'), 'ref: refs/heads/main\n');
+    writeFileSync(
+      join(git, 'packed-refs'),
+      `# pack-refs with: peeled\n${'c'.repeat(40)} refs/heads/main\n`,
+    );
+
+    const baseline = packagesFingerprintOf(dirs);
+    writeFileSync(
+      join(git, 'packed-refs'),
+      `# pack-refs with: peeled\n${'d'.repeat(40)} refs/heads/main\n`,
+    );
+    expect(listPackages({ dirs, baseline, requestId: 1 }).reloadRequired).toBe(
+      true,
+    );
+  });
+
+  it('fingerprints a detached HEAD as the checked-out sha', () => {
+    const dirs = freshDirs();
+    writeFileSync(
+      dirs.userFile,
+      JSON.stringify({ packages: ['git:github.com/o/r@v1'] }),
+      'utf8',
+    );
+    const git = join(dirs.agentDir, 'git', 'github.com', 'o', 'r', '.git');
+    mkdirSync(git, { recursive: true });
+
+    writeFileSync(join(git, 'HEAD'), `${'e'.repeat(40)}\n`);
+    const baseline = packagesFingerprintOf(dirs);
+    writeFileSync(join(git, 'HEAD'), `${'f'.repeat(40)}\n`);
+    expect(listPackages({ dirs, baseline, requestId: 1 }).reloadRequired).toBe(
+      true,
+    );
   });
 });
 

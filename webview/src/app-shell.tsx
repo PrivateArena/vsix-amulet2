@@ -71,6 +71,8 @@ export function Shell() {
       packages: (message) => usePackagesStore.getState().acceptList(message),
       packageOpResult: (message) =>
         usePackagesStore.getState().acceptOp(message.result),
+      packageUpdates: (message) =>
+        usePackagesStore.getState().acceptUpdates(message.result),
       // MCP servers come off the two mcp.json files, not off the wire, so they live with the dialog too.
       mcpServers: (message) => useMcpStore.getState().acceptList(message),
       mcpOpResult: (message) => useMcpStore.getState().acceptOp(message.result),

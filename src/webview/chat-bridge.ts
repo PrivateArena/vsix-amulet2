@@ -82,6 +82,12 @@ import {
   togglePackage,
 } from '../packages/package-service';
 import type { PackageDirs } from '../packages/package-catalog';
+import { resolveProjectTrust } from '../packages/package-settings';
+import {
+  checkPackageUpdatesCached,
+  invalidatePackageUpdateCache,
+  isUpdateCheckOffline,
+} from '../packages/package-updates';
 import {
   listMcpServers,
   mcpFingerprintOf,
@@ -201,8 +207,14 @@ export class ChatBridge implements vscode.Disposable {
   private filesRuntime: PiRuntime | null = null;
   /** Last phase seen from the bound runtime, so a restart is recognisable as the move into `ready`. */
   private lastPhase: RuntimeStatus['phase'] | null = null;
-  /** The one `pi install`/`pi remove` child this bridge is waiting on, or null when idle. */
+  /** The one `pi install`/`pi remove`/`pi update` child this bridge is waiting on, or null when idle. */
   private packageOp: AbortController | null = null;
+  /**
+   * True between `agent_start` and the event that closes the run, across every surface on this
+   * runtime. It is the gate for the reload after a package update: restarting a runtime aborts
+   * the turn it is streaming, so an update never pulls that trigger while pi is answering.
+   */
+  private agentRunning = false;
   /**
    * Tool-image reads in flight, keyed by call id, position and path. A card asks again
    * whenever state says it has no pixels, so the duplicates are expected — React mounts the
@@ -311,6 +323,9 @@ export class ChatBridge implements vscode.Disposable {
     // Run-finished alerts are installed once per runtime rather than per surface, so a run reports once
     // however many chats are open on it.
     watchRuntime(runtime);
+    // The badge on the Pi-packages icon answers from one host-side check, not from a dialog visit:
+    // a cached check (6 h window) answers instantly, so a webview reload costs nothing.
+    void this.pushPackageUpdates(null, false);
 
     this.subscriptions.push(
       runtime.onStatus((status) => this.onRuntimeStatus(status)),
@@ -399,11 +414,23 @@ export class ChatBridge implements vscode.Disposable {
     if (status.phase === 'ready' && previous !== 'ready') {
       this.readFileBaselines();
     }
+    // A child that is not up cannot be mid-run any more: its turn died with it, and the reload
+    // gate must not stay closed over a runtime that restarted without one.
+    if (status.phase !== 'ready') this.agentRunning = false;
     this.post({ type: 'runtimeStatus', status });
   }
 
   private onRuntimeEvent(event: { type: string }): void {
     if (VISIBLE_EVENT_TYPES.has(event.type)) this.visibleOutput++;
+    if (event.type === 'agent_start') this.agentRunning = true;
+    // `agent_settled` is the true end and `agent_end` is not: pi re-enters the loop after
+    // `agent_end` for retry, truncation recovery and post-run compaction (`run-report.ts`), so a
+    // gate retired there would open exactly over the window this guard exists for. A crash before
+    // settle is retired by the phase rule above, and a stuck `true` only ever declines the
+    // automatic reload — which the dialog offers anyway.
+    if (event.type === 'agent_settled') {
+      this.agentRunning = false;
+    }
     // Image payloads are the one part of a tool result no renderer can show, and the
     // one part big enough to matter: redact them, then hand the reference over.
     const stripped = stripEventImages(event as RpcEvent) as RpcEvent;
@@ -708,6 +735,28 @@ export class ChatBridge implements vscode.Disposable {
           return;
         case 'reloadPackages':
           this.reloadPackages(message.opId);
+          return;
+        case 'requestPackageUpdates':
+          void this.pushPackageUpdates(
+            message.requestId,
+            message.force ?? false,
+          );
+          return;
+        case 'updatePackage':
+          await this.runPackageCli(
+            'update',
+            message.source,
+            this.updateRunScope(),
+            message.opId,
+          );
+          return;
+        case 'updateAllPackages':
+          await this.runPackageCli(
+            'update',
+            '',
+            this.updateRunScope(),
+            message.opId,
+          );
           return;
         case 'requestMcpServers':
           this.pushMcpServers(message.requestId);
@@ -2048,6 +2097,96 @@ export class ChatBridge implements vscode.Disposable {
     };
   }
 
+  /**
+   * The trust an update run gets. pi's `update` has no `-l` — it walks both settings files itself
+   * and matches a source by package identity — so the only question Amulet answers is whether the
+   * project's declarations are visible to the child at all, and the folder's stored decision
+   * decides that. A project row is only clickable in a trusted folder anyway.
+   */
+  private updateRunScope(): PackageScope {
+    return resolveProjectTrust(this.packageDirs()).trusted ? 'project' : 'user';
+  }
+
+  /**
+   * Post the update check. The listing rows are the candidate set: the check answers for rows
+   * that are enabled, installed, and have an update target at all — never for a row the dialog
+   * is already telling somebody about with "Not installed".
+   *
+   * An unsolicited push carries {@link PackageUpdatesResult.requestId} null, and an offline or
+   * failed round reports `checkedAt: 0` — a check that never asked the network must not read as
+   * "checked, nothing pending".
+   */
+  private async pushPackageUpdates(
+    requestId: number | null,
+    force: boolean,
+  ): Promise<void> {
+    const dirs = this.packageDirs();
+    const config = readConfig();
+    const offline = isUpdateCheckOffline();
+    try {
+      const listing = listPackages({ dirs, baseline: null, requestId: 0 });
+      // pi reads a project's declarations only after the folder is trusted, and an untrusted one
+      // never loads — so an update for it is nothing the human could apply, and a badge it counts
+      // is one "Update all" can never clear. The candidate set is what pi would load.
+      const packages = listing.packages.filter(
+        (entry) => entry.scope === 'user' || listing.projectTrusted,
+      );
+      const { checkedAt, updates } = await checkPackageUpdatesCached({
+        dirs,
+        packages,
+        config,
+        force,
+      });
+      this.post({
+        type: 'packageUpdates',
+        result: {
+          requestId,
+          cwd: dirs.cwd,
+          checkedAt: offline ? 0 : checkedAt,
+          updates,
+        },
+      });
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      this.log.warn(`Could not check pi package updates: ${text}`);
+      // Answer a waiting surface anyway: a dialog stuck on "checking" is worse than one that
+      // says nothing, and the check failing is not news the human can act on.
+      if (requestId !== null) {
+        this.post({
+          type: 'packageUpdates',
+          result: { requestId, cwd: dirs.cwd, checkedAt: 0, updates: [] },
+        });
+      }
+    }
+  }
+
+  /**
+   * The quiet half of a successful update: re-answer the badge against the new checkouts, and
+   * hand them to the runtimes — but only while no run needs the runtime it has, because the
+   * reload restarts children and a turn is never aborted to speed up a restart. When a run is
+   * active the reloadRequired banner is the answer instead: the installed-version fingerprint
+   * now differs from what that child loaded.
+   */
+  private async afterPackageUpdate(): Promise<void> {
+    await this.pushPackageUpdates(null, true);
+    if (this.agentRunning) {
+      this.log.info(
+        'pi packages updated — a run is in progress; the dialog offers the reload.',
+      );
+      this.pushPackages(-1);
+      return;
+    }
+    const outcome = await this.reloadPiRuntimes();
+    this.log.info(
+      outcome === 'reloaded'
+        ? 'pi packages updated — runtimes reloaded onto the new checkouts.'
+        : `pi packages updated, but reloading the runtimes ${outcome === 'stale' ? 'left a runtime behind — use "Reload pi" or check the log.' : 'timed out — check the log.'}`,
+    );
+    // The dialog (if open) was told "reload needed" while the work ran; after the automatic
+    // reload it must hear "nothing owed", and only a fresh listing recomputes that.
+    this.pushPackages(-1);
+  }
+
   /** Both baselines, from the same instant: one child started, and read both kinds of file. */
   private readFileBaselines(): void {
     this.packageBaseline = this.readPackagesFingerprint();
@@ -2121,6 +2260,8 @@ export class ChatBridge implements vscode.Disposable {
       this.log.info(
         `${enabled ? 'Enabled' : 'Disabled'} pi package "${source}" (${scope} scope); a reload is needed to apply it.`,
       );
+      // The candidate set moved: a row that was disabled is a row a check may now answer for.
+      invalidatePackageUpdateCache(this.packageDirs());
     } else {
       this.log.warn(
         `Could not change pi package "${source}": ${result.output}`,
@@ -2135,7 +2276,7 @@ export class ChatBridge implements vscode.Disposable {
    * prefix is how a package tree gets corrupted.
    */
   private async runPackageCli(
-    op: 'install' | 'remove',
+    op: 'install' | 'remove' | 'update',
     source: string,
     scope: PackageScope,
     opId: number,
@@ -2166,7 +2307,9 @@ export class ChatBridge implements vscode.Disposable {
     const controller = new AbortController();
     this.packageOp = controller;
     this.log.info(
-      `Running ${op === 'install' ? 'pi install' : 'pi remove'} "${source}" (${scope} scope) in ${dirs.cwd}`,
+      op === 'update'
+        ? `Running pi update for ${source ? `"${source}"` : 'all packages'} in ${dirs.cwd}`
+        : `Running pi ${op} "${source}" (${scope} scope) in ${dirs.cwd}`,
     );
 
     try {
@@ -2176,7 +2319,11 @@ export class ChatBridge implements vscode.Disposable {
           title:
             op === 'install'
               ? 'Installing pi package…'
-              : 'Removing pi package…',
+              : op === 'remove'
+                ? 'Removing pi package…'
+                : source
+                  ? 'Updating pi package…'
+                  : 'Updating pi packages…',
           cancellable: true,
         },
         async (progress, token) => {
@@ -2203,12 +2350,25 @@ export class ChatBridge implements vscode.Disposable {
 
       if (result.ok) {
         this.log.info(
-          `pi ${op} finished for "${source}" — reload needed to apply.`,
+          op === 'update'
+            ? `pi update finished${source ? ` for "${source}"` : ''} — the reload below applies it.`
+            : `pi ${op} finished for "${source}" — reload needed to apply.`,
         );
       } else {
         this.log.error(
           `pi ${op} failed for "${source}" (exit ${result.exitCode ?? 'spawn error'}):\n${result.output ?? ''}`,
         );
+      }
+      if (result.ok) {
+        if (op === 'update' && !result.cancelled) {
+          // The follow-up runs while this bridge's lock is still held — the answer goes out
+          // only once the checkouts are re-answered and the runtimes are on the new code, so
+          // no second operation can start against a runtime this one is about to restart.
+          await this.afterPackageUpdate();
+        } else if (op !== 'update') {
+          // Install and remove changed the rows a check answers for; the next ask re-reads them.
+          invalidatePackageUpdateCache(dirs);
+        }
       }
       this.post({ type: 'packageOpResult', result });
     } finally {

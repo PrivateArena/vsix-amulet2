@@ -56,6 +56,16 @@ describe('parseGitSource', () => {
     });
   });
 
+  it('keeps the declared ref, which is what an update re-fetches', () => {
+    expect(parseGitSource('git:github.com/user/repo@v1.2.3')?.ref).toBe(
+      'v1.2.3',
+    );
+    expect(parseGitSource('https://gitlab.com/o/r@main')?.ref).toBe('main');
+    expect(
+      parseGitSource('git:github.com/PrivateArena/pi-disciple')?.ref,
+    ).toBeUndefined();
+  });
+
   it('is null for anything that is not a git source', () => {
     expect(parseGitSource('./local/path')).toBeNull();
     expect(parseGitSource('npm:name')).toBeNull();

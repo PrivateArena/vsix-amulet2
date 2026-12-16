@@ -650,3 +650,24 @@ body.animations-disabled .pk-dialog,
 body.animations-disabled .pk-spin {
   animation: none;
 }
+
+/* --- update line --------------------------------------------------------------------------- */
+
+/* The last check's answer and its two ways out — the update all button and the check link.
+   Muted like every statement under the list: the rows above are the content, this is a footnote
+   that happens to be actionable. */
+.pk-updates {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 1px 0;
+  font-size: 0.78rem;
+  color: var(--amulet-muted);
+}
+
+/* The pending move: the accent the dialog already uses for "this wants to happen", wearing the
+   same pill as the plain version chip it replaces. */
+.pk-update-tag {
+  background: color-mix(in srgb, var(--amulet-accent) 12%, transparent);
+  color: var(--amulet-accent);
+}

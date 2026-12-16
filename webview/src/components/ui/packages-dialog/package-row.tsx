@@ -1,7 +1,15 @@
-import { LuFolderOpen, LuLoader, LuTrash2 } from 'react-icons/lu';
-import type { PackageEntry } from '../../../../../shared/protocol';
+import { LuArrowUp, LuFolderOpen, LuLoader, LuTrash2 } from 'react-icons/lu';
+import type {
+  PackageEntry,
+  PackageUpdateInfo,
+} from '../../../../../shared/protocol';
 import { IconButton } from '../button';
-import { initialsOf, kindsOf, toneOf } from './packages-view';
+import {
+  initialsOf,
+  kindsOf,
+  toneOf,
+  updateVersionLabel,
+} from './packages-view';
 
 export interface PackageRowProps {
   entry: PackageEntry;
@@ -11,10 +19,15 @@ export interface PackageRowProps {
   projectTrusted: boolean;
   /** Non-null while the row is asking for a yes/no about deleting this declaration. */
   confirming: boolean;
+  /** The update the last check promised for this package, in the same checkout pi would move. */
+  update?: PackageUpdateInfo;
+  /** Some operation is running — not necessarily this row's. */
+  opRunning?: boolean;
   onToggle: (entry: PackageEntry, enabled: boolean) => void;
   onAskRemove: (entry: PackageEntry) => void;
   onCancelRemove: () => void;
   onConfirmRemove: (entry: PackageEntry) => void;
+  onUpdate: (entry: PackageEntry) => void;
 }
 
 /**
@@ -31,10 +44,13 @@ export function PackageRow({
   busy,
   projectTrusted,
   confirming,
+  update,
+  opRunning,
   onToggle,
   onAskRemove,
   onCancelRemove,
   onConfirmRemove,
+  onUpdate,
 }: PackageRowProps) {
   const kinds = kindsOf(entry);
   const local = entry.kind === 'local';
@@ -54,8 +70,15 @@ export function PackageRow({
       <span className="pk-main">
         <span className="pk-name">
           {entry.name}
-          {entry.version && (
+          {entry.version && !update && (
             <span className="pk-version">v{entry.version}</span>
+          )}
+          {update && (
+            <span
+              className="pk-version pk-update-tag"
+              title="What an update would move this package from and to">
+              {updateVersionLabel(entry, update)}
+            </span>
           )}
           {entry.scope === 'project' && (
             <span className="pk-badge">project</span>
@@ -112,6 +135,21 @@ export function PackageRow({
           </span>
         ) : (
           <>
+            {update && (
+              <IconButton
+                variant="ghost"
+                size="sm"
+                className="pk-row-update"
+                icon={LuArrowUp}
+                label={`Update ${entry.name}`}
+                tooltip={`pi update ${entry.source} — to ${update.latest}`}
+                tooltipSide="top"
+                // Only the store's single-operation rule answers whether this click can run, so
+                // the button says so too: one operation at a time, whoever asked.
+                disabled={busy || untrusted || !!opRunning}
+                onClick={() => onUpdate(entry)}
+              />
+            )}
             <IconButton
               variant="ghost"
               size="sm"

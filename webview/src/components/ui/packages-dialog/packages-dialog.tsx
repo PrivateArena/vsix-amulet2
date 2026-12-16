@@ -56,7 +56,10 @@ export function PackagesDialog() {
   if (!open) return null;
 
   const alert = operationAlert(lastOp);
-  const cliOp = busy?.op === 'install' || busy?.op === 'remove';
+  // All three of the `pi`-backed operations show the progress row with its Cancel button; the
+  // update ops included, because `pi update` is a child that may sit on npm for minutes too.
+  const cliOp =
+    busy?.op === 'install' || busy?.op === 'remove' || busy?.op === 'update';
   const installing = !!cliOp;
   const ready = status.phase === 'ready';
 
@@ -160,8 +163,12 @@ export function PackagesDialog() {
           {busy && cliOp && (
             <div className="pk-progress">
               <span>
-                {busy.op === 'install' ? 'Installing ' : 'Removing '}
-                <code>{busy.source}</code>…
+                {busy.op === 'install'
+                  ? 'Installing '
+                  : busy.op === 'remove'
+                    ? 'Removing '
+                    : 'Updating '}
+                <code>{busy.source || 'all packages'}</code>…
               </span>
               <Button
                 variant="secondary"
@@ -183,7 +190,8 @@ export function PackagesDialog() {
             <div className="pk-alert reload" role="status">
               <LuInfo aria-hidden />
               <span>
-                These declarations changed since pi started.{' '}
+                What pi loaded changed since it started — a declaration, or a
+                checkout an update moved.{' '}
                 {!ready
                   ? 'Pi will load them when it starts.'
                   : streaming

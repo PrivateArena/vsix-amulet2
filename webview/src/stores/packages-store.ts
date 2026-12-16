@@ -5,6 +5,7 @@ import type {
   PackageOpResult,
   PackageOperation,
   PackageScope,
+  PackageUpdatesResult,
 } from '../../../shared/protocol';
 import { actions } from '../apis/actions';
 
@@ -46,6 +47,15 @@ export interface PackagesState {
   } | null;
   /** Outcome of the last operation, kept until the next one so a failure stays readable. */
   lastOp: PackageOpResult | null;
+  /**
+   * Last update-check answer, or null until one lands. It drives the topbar badge even when the
+   * dialog never opens, which is why it is store state and not dialog state. {@link
+   * PackageUpdatesResult.checkedAt} 0 means the host could not ask (offline, or a failed round):
+   * "unknown", never "checked, nothing pending".
+   */
+  updateResult: PackageUpdatesResult | null;
+  /** Id of the update check whose answer is still expected, or null when settled. */
+  updateRequestId: number | null;
 
   openDialog: () => void;
   close: () => void;
@@ -57,9 +67,21 @@ export interface PackagesState {
   acceptList: (message: Extract<HostMessage, { type: 'packages' }>) => void;
   /** Fold in an operation result and re-read the files it may have changed. */
   acceptOp: (result: PackageOpResult) => void;
+  /** Ask the host whether anything has an update; {@link force} re-runs the network checks. */
+  checkForUpdates: (force?: boolean) => void;
+  /** Fold in an update answer; see the ordering rules at the implementation. */
+  acceptUpdates: (result: PackageUpdatesResult) => void;
 
   install: (source: string, scope: PackageScope) => void;
   remove: (source: string, index: number, scope: PackageScope) => void;
+  /** Run `pi update --extension <source>` for the declaration at {@link index} in {@link scope}. */
+  updatePackage: (source: string, index: number, scope: PackageScope) => void;
+  /**
+   * Run `pi update --extensions` — the dialog's "Update all" and the topbar icon's right-click.
+   * The host reloads the runtimes when nothing is streaming; a row's scope is nobody's business
+   * here because pi matches every declaration of an identity anyway.
+   */
+  updateAll: () => void;
   /** Toggle the declaration sitting at {@link index} in {@link scope}'s settings file. */
   setEnabled: (
     source: string,
@@ -76,6 +98,7 @@ export interface PackagesState {
 /** Ids only ever compare to themselves, so a monotonic counter is enough — for listings and for ops. */
 let requestSeq = 0;
 let opSeq = 0;
+let updateSeq = 0;
 
 export const usePackagesStore = create<PackagesState>((set, get) => ({
   open: false,
@@ -85,6 +108,8 @@ export const usePackagesStore = create<PackagesState>((set, get) => ({
   requestId: null,
   busy: null,
   lastOp: null,
+  updateResult: null,
+  updateRequestId: null,
 
   openDialog: () => {
     // A fresh open is a fresh read: the settings files may have moved since last time (a `pi
@@ -92,6 +117,9 @@ export const usePackagesStore = create<PackagesState>((set, get) => ({
     // install that failed while the dialog was closed is still the answer to what the human asked for.
     set({ open: true, tab: 'installed', installOpen: false });
     get().refresh();
+    // And the update answer: a cached check replies without touching the network, so opening
+    // the dialog on a fresh window reload costs one message, not a registry round.
+    get().checkForUpdates(false);
   },
 
   close: () => set({ open: false, installOpen: false }),
@@ -127,6 +155,30 @@ export const usePackagesStore = create<PackagesState>((set, get) => ({
     get().refresh();
   },
 
+  checkForUpdates: (force) => {
+    const updateRequestId = ++updateSeq;
+    set({ updateRequestId });
+    actions.requestPackageUpdates(updateRequestId, force);
+  },
+
+  acceptUpdates: (result) => {
+    const { updateResult, updateRequestId, list } = get();
+    // An answer about a different runtime's folder (a folder switch raced the network) is nobody's
+    // answer here — the same rule that makes the listing carry its cwd.
+    if (list && result.cwd && list.cwd !== result.cwd) return;
+    if (result.requestId !== null) {
+      // The id rule of the listing, same reason: an answer to a check the store no longer waits
+      // for (folder switched, a force that raced it) belongs to a different question.
+      if (updateRequestId !== result.requestId) return;
+    }
+    // Order by clock, not by arrival: a slow check of the pre-update world answering after the
+    // post-update push would otherwise re-paint a badge the newer answer already retired. A
+    // superseded answer still retires the request it belongs to — the question was answered.
+    const stale = !!updateResult && result.checkedAt < updateResult.checkedAt;
+    if (!stale) set({ updateResult: result });
+    if (result.requestId !== null) set({ updateRequestId: null });
+  },
+
   install: (source, scope) => {
     const opId = ++opSeq;
     set({
@@ -143,6 +195,23 @@ export const usePackagesStore = create<PackagesState>((set, get) => ({
       lastOp: null,
     });
     actions.removePackage(opId, source, scope);
+  },
+
+  updatePackage: (source, index, scope) => {
+    if (get().busy) return; // one operation at a time; the host would refuse anyway
+    const opId = ++opSeq;
+    set({
+      busy: { opId, op: 'update', source, scope, index },
+      lastOp: null,
+    });
+    actions.updatePackage(opId, source);
+  },
+
+  updateAll: () => {
+    if (get().busy) return; // one operation at a time; the host would refuse anyway
+    const opId = ++opSeq;
+    set({ busy: { opId, op: 'update', source: '' }, lastOp: null });
+    actions.updateAllPackages(opId);
   },
 
   setEnabled: (source, index, scope, enabled) => {

@@ -11,6 +11,8 @@ import type {
   PackageListResult,
   PackageOpResult,
   PackageResourceKind,
+  PackageUpdateInfo,
+  PackageUpdatesResult,
 } from '../../../../../shared/protocol';
 
 export type PackageKindFilter = 'all' | PackageResourceKind;
@@ -108,6 +110,11 @@ export function operationLabel(result: PackageOpResult): string {
       return `Disabled ${result.source}`;
     case 'reload':
       return 'Reloading pi';
+    case 'update':
+      // An empty source is "every package": the same op the topbar right-click runs.
+      return result.source
+        ? `Updating ${result.source}`
+        : 'Updating all packages';
   }
 }
 
@@ -161,4 +168,44 @@ export function emptyStateText(
     return 'No package matches this filter.';
   }
   return 'Nothing to show.';
+}
+
+/**
+ * The update answer addressed the way rows address themselves: by pi's package identity. Two
+ * spellings of one package (`npm:foo` and `npm:foo@^1`) are one update, and the host answered
+ * against the identity, not the string the row happens to show.
+ */
+export function updatesByIdentity(
+  result: PackageUpdatesResult | null,
+): Map<string, PackageUpdateInfo> {
+  return new Map((result?.updates ?? []).map((u) => [u.identity, u]));
+}
+
+/** `v1.2.3 → v1.3.0` for npm, `a1b2c3d → e4f5a6b` for git shas. */
+export function updateVersionLabel(
+  entry: PackageEntry,
+  update: PackageUpdateInfo,
+): string {
+  const shown = (value: string) =>
+    entry.kind === 'npm' && !value.startsWith('v') ? `v${value}` : value;
+  return `${shown(update.current)} → ${shown(update.latest)}`;
+}
+
+/**
+ * One line under the Installed list saying what the last check answered. Null means the dialog
+ * has no business showing the row at all: no check has run this window and none is waiting —
+ * the status line never opens by guessing "up to date".
+ */
+export function updateSummary(
+  result: PackageUpdatesResult | null,
+  checking: boolean,
+): string | null {
+  if (checking) return 'Checking for updates…';
+  if (!result) return null;
+  // checkedAt 0 is the host's "never asked" marker — pi offline, or a round that failed.
+  if (result.checkedAt <= 0) return 'Update check unavailable.';
+  if (result.updates.length === 0) return 'All packages are up to date.';
+  return result.updates.length === 1
+    ? '1 package has an update available.'
+    : `${result.updates.length} packages have updates available.`;
 }

@@ -13,6 +13,12 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   endIcon?: ComponentType<IconBaseProps>;
   icon?: ComponentType<IconBaseProps>;
   iconPosition?: 'start' | 'end';
+  /**
+   * A small pill in the icon's corner: the count this button is about (the Pi-packages button
+   * wears the number of packages with an update). A string is drawn verbatim — "…" while the
+   * counted thing is running — and nothing is drawn for `undefined` or `0`.
+   */
+  badge?: string | number;
 }
 
 const VARIANTS: Record<ButtonVariant, string> = {
@@ -42,6 +48,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       children,
       disabled,
       type,
+      badge,
       ...rest
     },
     ref,
@@ -64,7 +71,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={disabled}
         {...rest}>
         {Icon ? (
-          <Icon className="btn-icon" />
+          <>
+            <Icon className="btn-icon" />
+            {badge !== undefined && badge !== 0 && (
+              <span className="btn-badge" aria-hidden="true">
+                {badge}
+              </span>
+            )}
+          </>
         ) : (
           <>
             {StartIcon && <StartIcon className="btn-icon" />}

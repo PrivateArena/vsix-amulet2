@@ -1151,6 +1151,22 @@ export type WebviewMessage =
   /** Restart the pi runtimes so they load what the settings files now declare. */
   | { type: 'reloadPackages'; opId: number }
   /**
+   * Ask whether any enabled package has an update available (`packageUpdates` HostMessage).
+   * {@link force} skips the host cache and re-runs the network checks; without it a fresh cached
+   * answer is posted as-is, so opening the dialog costs nothing when the check already ran.
+   */
+  | { type: 'requestPackageUpdates'; requestId: number; force?: boolean }
+  /**
+   * Run `pi update --extension <source>`: move one package's checkout to its update target.
+   * No scope, because pi matches the source by package identity across both settings files.
+   */
+  | { type: 'updatePackage'; opId: number; source: string }
+  /**
+   * Run `pi update --extensions` — every package at once. The dialog's "Update all" and the
+   * topbar icon's right-click share this; the host reloads the runtimes afterwards when idle.
+   */
+  | { type: 'updateAllPackages'; opId: number }
+  /**
    * Ask for the configured MCP servers (`mcpServers` HostMessage), addressed by the same
    * request-id rule as `requestPackages`: the two `mcp.json` files belong to the runtime's
    * folder, and a stale listing must not be drawn as the current one's.
@@ -1295,8 +1311,13 @@ export type HostMessage =
   | { type: 'extensionUiDismiss'; id: string }
   /** Answer to `requestPackages`. */
   | { type: 'packages'; result: PackageListResult }
-  /** Outcome of an install / remove / enable / disable / reload, shown inline in the dialog. */
+  /** Outcome of an install / remove / enable / disable / reload / update, shown inline in the dialog. */
   | { type: 'packageOpResult'; result: PackageOpResult }
+  /**
+   * Answer to `requestPackageUpdates`, and the unsolicited push after a successful update —
+   * {@link PackageUpdatesResult.requestId} is null on the pushes no surface asked for.
+   */
+  | { type: 'packageUpdates'; result: PackageUpdatesResult }
   /** Answer to `requestMcpServers`. */
   | { type: 'mcpServers'; result: McpListResult }
   /** Outcome of an enable / disable / exposure / reload, shown inline in the dialog. */
@@ -1428,7 +1449,7 @@ export interface PackageListResult {
 }
 
 export type PackageOperation =
-  'install' | 'remove' | 'enable' | 'disable' | 'reload';
+  'install' | 'remove' | 'enable' | 'disable' | 'reload' | 'update';
 
 export interface PackageOpResult {
   op: PackageOperation;
@@ -1443,6 +1464,30 @@ export interface PackageOpResult {
   exitCode?: number | null;
   /** Failure detail or command output tail, so the dialog can say what the registry said. */
   output?: string;
+}
+
+/**
+ * One enabled package that `pi update` would move. Addressed by {@link PackageEntry.identity}
+ * rather than by source, because pi updates one package through every declaration of it, and the
+ * row that was listed when the check ran may have been re-spelled since.
+ */
+export interface PackageUpdateInfo {
+  identity: string;
+  /** Installed npm version, or the short sha of the git checkout. */
+  current: string;
+  /** What `pi update` would move it to: npm version, or the short sha of the remote ref. */
+  latest: string;
+}
+
+export interface PackageUpdatesResult {
+  /** The request this answers, or null when the host pushed it on its own. */
+  requestId: number | null;
+  /** Runtime working directory the check covered, same rule as {@link PackageListResult.cwd}. */
+  cwd: string;
+  /** `Date.now()` when the check finished, so the dialog can say when it last looked. */
+  checkedAt: number;
+  /** Only packages an update would actually change; disabled and pinned ones never appear. */
+  updates: PackageUpdateInfo[];
 }
 
 // ============================================================================

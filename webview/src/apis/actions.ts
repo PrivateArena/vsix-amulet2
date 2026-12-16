@@ -193,6 +193,18 @@ export const actions = {
   /** Restart the pi runtimes so they load the declarations the settings files now hold. */
   reloadPackages: (opId: number) =>
     postMessage({ type: 'reloadPackages', opId }),
+  /**
+   * Ask whether any enabled package has an update available (`packageUpdates` HostMessage).
+   * {@link force} re-runs the network checks; without it the host answers from a fresh cache.
+   */
+  requestPackageUpdates: (requestId: number, force?: boolean) =>
+    postMessage({ type: 'requestPackageUpdates', requestId, force }),
+  /** `pi update --extension <source>` — the row's Update button (scope-free: pi matches identity). */
+  updatePackage: (opId: number, source: string) =>
+    postMessage({ type: 'updatePackage', opId, source }),
+  /** `pi update --extensions` — "Update all" and the topbar icon's right-click. */
+  updateAllPackages: (opId: number) =>
+    postMessage({ type: 'updateAllPackages', opId }),
 
   // pi MCP servers
   /**

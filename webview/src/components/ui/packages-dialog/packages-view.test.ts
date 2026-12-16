@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { PackageEntry } from '../../../../../shared/protocol';
+import type {
+  PackageEntry,
+  PackageUpdatesResult,
+} from '../../../../../shared/protocol';
 import {
   emptyStateText,
   filterPackages,
   kindCounts,
   operationAlert,
+  operationLabel,
   toneOf,
+  updateSummary,
+  updateVersionLabel,
+  updatesByIdentity,
 } from './packages-view';
 
 function entry(overrides: Partial<PackageEntry> = {}): PackageEntry {
@@ -40,6 +47,101 @@ const rows = [
     resourceKinds: ['extensions', 'themes'],
   }),
 ];
+
+describe('update helpers', () => {
+  it('labels npm versions with v and git shas without', () => {
+    expect(
+      updateVersionLabel(entry(), {
+        identity: 'npm:demo',
+        current: '1.0.0',
+        latest: '1.1.0',
+      }),
+    ).toBe('v1.0.0 → v1.1.0');
+    expect(
+      updateVersionLabel(entry({ kind: 'git', source: 'git:github.com/o/r' }), {
+        identity: 'git:github.com/o/r',
+        current: 'a1b2c3d',
+        latest: 'e4f5a6b',
+      }),
+    ).toBe('a1b2c3d → e4f5a6b');
+  });
+
+  it('keys the answer by identity, so any spelling of the row finds it', () => {
+    const result: PackageUpdatesResult = {
+      requestId: 1,
+      cwd: '/w',
+      checkedAt: 5,
+      updates: [{ identity: 'npm:demo', current: '1.0.0', latest: '1.1.0' }],
+    };
+    expect(
+      updatesByIdentity(result).get(entry({ source: 'npm:demo@^1' }).identity)
+        ?.latest,
+    ).toBe('1.1.0');
+    expect(updatesByIdentity(null).size).toBe(0);
+  });
+
+  it('says checking, offline, up to date, or counts — and nothing before the first check', () => {
+    expect(updateSummary(null, false)).toBeNull();
+    expect(updateSummary(null, true)).toBe('Checking for updates…');
+    expect(
+      updateSummary(
+        { requestId: null, cwd: '/w', checkedAt: 0, updates: [] },
+        false,
+      ),
+    ).toBe('Update check unavailable.');
+    expect(
+      updateSummary(
+        { requestId: null, cwd: '/w', checkedAt: 9, updates: [] },
+        false,
+      ),
+    ).toBe('All packages are up to date.');
+    expect(
+      updateSummary(
+        {
+          requestId: null,
+          cwd: '/w',
+          checkedAt: 9,
+          updates: [{ identity: 'a', current: '1', latest: '2' }],
+        },
+        false,
+      ),
+    ).toBe('1 package has an update available.');
+    expect(
+      updateSummary(
+        {
+          requestId: null,
+          cwd: '/w',
+          checkedAt: 9,
+          updates: [
+            { identity: 'a', current: '1', latest: '2' },
+            { identity: 'b', current: '1', latest: '2' },
+          ],
+        },
+        false,
+      ),
+    ).toBe('2 packages have updates available.');
+  });
+
+  it('names an all-packages update without a source', () => {
+    expect(
+      operationLabel({ op: 'update', opId: 1, source: '', ok: true }),
+    ).toBe('Updating all packages');
+    expect(
+      operationLabel({
+        op: 'update',
+        opId: 1,
+        source: 'npm:demo',
+        ok: true,
+      }),
+    ).toBe('Updating npm:demo');
+  });
+
+  it('stays silent about a successful update — the re-check is the receipt', () => {
+    expect(
+      operationAlert({ op: 'update', opId: 1, source: '', ok: true }),
+    ).toBeNull();
+  });
+});
 
 describe('filterPackages', () => {
   it('keeps everything on an empty filter', () => {

@@ -193,6 +193,26 @@ A subagent is not a process and not a session of this runtime: `pi-subagent/chil
 - `amulet.expandSubagent` (default off, menu: **Uncollapse subagents**) takes the host route (`setX` → `amulet.*` → `webviewConfig()` → `config`) and adds one disclosure rule of its own: a finished subagent card keeps its body open instead of folding to a header, **and the thinking rows inside it are open too** — the card's own body is a wrapper, and a card that opened onto a list of headlines the reader still had to click is why the switch read as doing nothing. The disclosure is passed down from the card owner (`NestedView.expandSubagent` → `SubagentCalls`' prop → `ThinkingSection`'s `openByDefault`), because the header already decided this card's state and a row must not disagree with it; every row keeps a click as an _override_, not a one-way switch, so the preference is the default and never a cage. It is held in `stores/subagent-expand-store.ts` rather than the chat store because its reader is a tool card, and a card subscribed to the whole chat state repaints on every streamed token — which is what the card's memoisation is there to avoid.
 - Verification: `subagent-details.test.ts` (the payload reader, the status vocabulary, the one-line clip, the window figure and its tiers), `subagent-calls.test.tsx` (what each state puts on screen, including a footer with nothing to say about the window), `subagent-rate.test.ts`, `webview/src/store.test.ts` (the trail crossing the wire on both an update and a settled result), `src/webview/subagent-logs.test.ts` (the host's path record), and `pi-subagent/__tests__/reasoning.test.ts` on the producer side.
 
+### The package badge wears the update answer
+
+The Pi-packages topbar button is the one piece of the packages subsystem that lives without the
+dialog (`topbar-right/header-right.tsx`), and it never thinks for itself: the count is
+`packages-store`'s `updateResult`, which only the host's `packageUpdates` answer writes — a badge
+that guessed "up to date" from an absent answer would be a lie with a checkmark.
+
+- Right-click is the dev gesture: **update everything** (`updateAll`, the same op the dialog's
+  "Update all" button fires), not open-then-click. A second press while the op runs is dropped in
+  the component (the store's `busy`), and the button itself is never disabled — right-clicking
+  must stay possible to open the dialog with a normal click while an update streams.
+- While an update runs the badge becomes `…` and the tooltip says so; a number reappears with the
+  host's re-check answer, so the badge retiring is the receipt.
+- `acceptUpdates` keeps the two request rules of the store: an answer to a check the store no
+  longer waits for is dropped (id mismatch), and an unsolicited push (`requestId: null`) never
+  retires a pending request and is dropped when its `checkedAt` is older than what is on screen —
+  two surfaces asking at once must not make the badge flicker backwards.
+- Rows find their chip by `identity`, not by source: the host answers for the package, and the
+  declaration's spelling is the human's business.
+
 ### Privacy mode censors rendering, never data
 
 `privacyMode` + `privacyRules` are a webview-only pair on the `setX` → `amulet.*` → `webviewConfig()` → `config` route, held in `stores/privacy-store.ts`.

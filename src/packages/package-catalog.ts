@@ -321,9 +321,13 @@ export function npmPackageName(spec: string): string {
  * treating the source as a path. Version refs and a `.git` suffix are dropped because pi stores the
  * checkout without them.
  */
-export function parseGitSource(
-  source: string,
-): { host: string; path?: string; repository: string } | null {
+export function parseGitSource(source: string): {
+  host: string;
+  path?: string;
+  repository: string;
+  /** The declared checkout target (`@main`, `@v1.2.3`), verbatim — pi's own `ref`. */
+  ref?: string;
+} | null {
   let value = source.trim();
   const isGit =
     value.startsWith('git:') || /^(https?|ssh|git):\/\//i.test(value);
@@ -349,6 +353,8 @@ export function parseGitSource(
   const host = value.slice(0, firstSlash);
   let path = value.slice(firstSlash + 1);
   const at = path.lastIndexOf('@');
+  // pi's own rule: any ref after the path pins the checkout target (`updateGit` fetches it by name).
+  const ref = at > 0 ? path.slice(at + 1) || undefined : undefined;
   if (at > 0) path = path.slice(0, at);
   path = path.split('#')[0].replace(/\/+$/, '');
   path = path.replace(/\.git$/, '');
@@ -357,6 +363,7 @@ export function parseGitSource(
     host,
     path,
     repository: path.split('/').filter(Boolean).pop() ?? host,
+    ref,
   };
 }
 

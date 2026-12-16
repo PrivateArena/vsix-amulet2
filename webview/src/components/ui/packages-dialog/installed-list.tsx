@@ -5,6 +5,7 @@ import type {
   PackageListResult,
 } from '../../../../../shared/protocol';
 import { usePackagesStore } from '../../../stores/packages-store';
+import { Button } from '../button';
 import { PackageRow } from './package-row';
 import {
   KIND_FILTERS,
@@ -12,6 +13,8 @@ import {
   emptyStateText,
   filterPackages,
   kindCounts,
+  updateSummary,
+  updatesByIdentity,
 } from './packages-view';
 
 /** Identifies a row by the file it came from and its position there — see `PackageEntry.index`. */
@@ -34,6 +37,11 @@ export function InstalledList({
   const busy = usePackagesStore((s) => s.busy);
   const setEnabled = usePackagesStore((s) => s.setEnabled);
   const remove = usePackagesStore((s) => s.remove);
+  const updatePackage = usePackagesStore((s) => s.updatePackage);
+  const updateAll = usePackagesStore((s) => s.updateAll);
+  const updateResult = usePackagesStore((s) => s.updateResult);
+  const updateRequestId = usePackagesStore((s) => s.updateRequestId);
+  const checkForUpdates = usePackagesStore((s) => s.checkForUpdates);
   const [filter, setFilter] = useState<PackageFilter>({
     text: '',
     kind: 'all',
@@ -52,6 +60,10 @@ export function InstalledList({
     busy.op !== 'reload' &&
     busy.scope === entry.scope &&
     busy.index === entry.index;
+
+  const updates = updatesByIdentity(updateResult);
+  const checking = updateRequestId !== null;
+  const summary = updateSummary(updateResult, checking);
 
   return (
     <div className="pk-installed">
@@ -106,6 +118,11 @@ export function InstalledList({
               }
               onAskRemove={(target) => setRemoving(rowKey(target))}
               onCancelRemove={() => setRemoving(null)}
+              onUpdate={(target) =>
+                updatePackage(target.source, target.index, target.scope)
+              }
+              update={updates.get(entry.identity)}
+              opRunning={!!busy}
               onConfirmRemove={(target) => {
                 setRemoving(null);
                 remove(target.source, target.index, target.scope);
@@ -114,6 +131,32 @@ export function InstalledList({
           ))}
         </ul>
       )}
+
+      {/* The update line belongs under the list, browser-style: "up to date" is a statement about
+          all the rows, and the way out of it (Update all) belongs next to the way back in (Check). */}
+      <div className="pk-updates">
+        <span>{summary ?? 'Updates have not been checked yet.'}</span>
+        {(updateResult?.updates.length ?? 0) > 0 && (
+          <Button
+            variant="secondary"
+            size="sm"
+            id="packages-update-all"
+            title="Run pi update for every package with an update; the runtimes reload afterwards when idle"
+            disabled={!!busy}
+            onClick={updateAll}>
+            Update all
+          </Button>
+        )}
+        <button
+          type="button"
+          id="packages-check-updates"
+          className="pk-link"
+          title="Ask the registry and the git remotes again"
+          disabled={checking || !!busy}
+          onClick={() => checkForUpdates(true)}>
+          {checking ? 'Checking…' : 'Check for updates'}
+        </button>
+      </div>
     </div>
   );
 }
