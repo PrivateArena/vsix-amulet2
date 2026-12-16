@@ -32,6 +32,11 @@
 
 Amulet brings the [Pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) into VS Code and VSCodium as a focused chat sidebar. It spawns an external `pi` runtime and speaks its JSON-lines RPC protocol — streaming rich tool output and thinking, keeping session history and usage stats, and giving you model and reasoning controls, message forking, edit/write diffs, slash-command and `@` file-path autocomplete, quick-find in the conversation (Ctrl+F), a full editor-tab chat, and HTML export.
 
+It also writes commit messages: a button in the Source Control view's title bar reads what is uncommitted and
+asks the same model for a message, which lands in the commit box below anything you had already typed. The
+request runs in its own throwaway `pi` process, so it never interrupts the chat, never changes your session's
+thinking level, and never writes a session file.
+
 The `pi` runtime is not bundled: install and authenticate it once, and Amulet drives it from inside the editor.
 
 ### Privacy mode

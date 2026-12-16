@@ -2,7 +2,7 @@
   "name": "amulet",
   "displayName": "Amulet — Pi Agent for VS Code",
   "description": "AI coding agent for VS Code, powered by the pi runtime.",
-  "version": "1.0.76",
+  "version": "1.0.77",
   "publisher": "gunir",
   "private": true,
   "icon": "media/icon.png",
@@ -128,6 +128,12 @@
         "command": "amulet.exportChat",
         "title": "Export Chat to HTML...",
         "category": "Amulet"
+      },
+      {
+        "command": "amulet.generateCommitMessage",
+        "title": "Generate Commit Message",
+        "category": "Amulet",
+        "icon": "$(git-commit)"
       }
     ],
     "menus": {
@@ -136,6 +142,13 @@
           "command": "amulet.addFileToChat",
           "when": "resourceScheme == file",
           "group": "navigation@100"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "amulet.generateCommitMessage",
+          "when": "scmProvider == git",
+          "group": "navigation@1"
         }
       ],
       "editor/title": [
@@ -329,6 +342,50 @@
           "order": 16,
           "scope": "machine",
           "markdownDescription": "Let Amulet manage what the model can re-read: **Omit from context**, **Edit context content** and **Revert to this message** on a tool result or a reply. Implemented by loading a small pi extension that Amulet ships (`pi -e`), so **changing this restarts the runtime**. Needs pi 1.4 or newer; older runtimes simply show none of these actions. Scoped to machine because it changes the arguments the child process is spawned with."
+        },
+        "amulet.commitModel": {
+          "type": "string",
+          "default": "",
+          "order": 19,
+          "markdownDescription": "Model used by **Amulet: Generate Commit Message** (for example `kilo/kilo-auto/free`, or `openai/gpt-mini` to pick a cheaper one for this task). Leave empty to use the model the chat is currently on, which is what **inherited** means: a live session is asked for its own model, and with no session running, pi's default is used."
+        },
+        "amulet.commitThinkingLevel": {
+          "type": "string",
+          "enum": [
+            "inherit",
+            "off",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "enumDescriptions": [
+            "Use the thinking level of the current chat session.",
+            "No reasoning at all - the fastest commit message, and the one that never overthinks.",
+            "Minimal reasoning effort.",
+            "Low reasoning effort (the default: a commit message is a summary, not a proof).",
+            "Medium reasoning effort.",
+            "High reasoning effort.",
+            "Extra-high reasoning effort.",
+            "Maximum reasoning effort."
+          ],
+          "default": "low",
+          "order": 20,
+          "markdownDescription": "How much the commit-message model is allowed to think. It is deliberately *not* the chat's level: a chat needs the reasoning, a commit subject does not, and a lower level is both faster and cheaper. pi picks the request's sampling parameters (temperature, `top_p`, `top_k`) from `samplingParamsByThinkingLevel` for the level a model settles on, so this one switch also picks the sampling for models whose entry in your `models.json` declares it. Never restarts the runtime: the level is written on a throwaway child's command line, not on your session."
+        },
+        "amulet.commitInstructions": {
+          "type": "string",
+          "default": "",
+          "order": 21,
+          "markdownDescription": "Repository-specific rules appended to the commit-message prompt (for example `Prefix the subject with [CORE]. Use Chinese for the body.`). Empty uses the built-in Conventional Commits prompt alone."
+        },
+        "amulet.commitLoadExtensions": {
+          "type": "boolean",
+          "default": false,
+          "order": 22,
+          "markdownDescription": "Let the commit-message request load your pi packages like a normal `pi` run. **Off is the fast path**: no permission gate to satisfy, no MCP servers to connect, no package load. Turn it on when the model you are on comes from a provider that an extension registers (`pi.registerProvider`) — with the packages off, that provider does not exist, and the generation fails to authenticate to it."
         }
       }
     }

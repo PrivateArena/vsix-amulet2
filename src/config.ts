@@ -149,6 +149,33 @@ export function streamSettings(): StreamSettings {
 }
 
 /**
+ * What **Amulet: Generate Commit Message** asks for. Separate from {@link PiConfig} for the same reason
+ * as {@link NotifySettings}: none of it describes the long-lived child. A generation runs on a throwaway
+ * `pi --print` child that is started per click (see `src/runtime/pi-oneshot.ts`), so every one of these
+ * keys is read at click time and none of them is a restart key.
+ */
+export interface CommitSettings {
+  /** `amulet.commitModel`; empty means "whatever the chat is on". */
+  model: string;
+  /** `amulet.commitThinkingLevel`; `inherit` copies the live session's level. */
+  thinking: string;
+  /** `amulet.commitInstructions`; appended to the built-in prompt. */
+  instructions: string;
+  /** `amulet.commitLoadExtensions`; let the one-shot child load the user's pi packages. */
+  loadExtensions: boolean;
+}
+
+export function commitSettings(): CommitSettings {
+  const cfg = vscode.workspace.getConfiguration(SECTION);
+  return {
+    model: cfg.get<string>('commitModel', '').trim(),
+    thinking: (cfg.get<string>('commitThinkingLevel', 'low') || 'low').trim(),
+    instructions: cfg.get<string>('commitInstructions', '').trim(),
+    loadExtensions: cfg.get<boolean>('commitLoadExtensions', false),
+  };
+}
+
+/**
  * The user name the built-in privacy rule censors. `os.userInfo()` is the only portable source (a
  * Windows service can have neither `USER` nor `LOGNAME`), and a machine that cannot say who is
  * running gets no built-in rule rather than a crash at activation.

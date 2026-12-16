@@ -1,5 +1,10 @@
 import * as vscode from 'vscode';
 import { sendTestNotification } from './notify/notify-service';
+import {
+  GENERATE_COMMIT_COMMAND,
+  generateCommitMessage,
+  type ScmTitleArgument,
+} from './commit/commit-service';
 import type { PiSidebarProvider } from './provider';
 import type { EditorChatManager } from './editor/panel-manager';
 import type { SessionManager } from './session/session-manager';
@@ -71,6 +76,21 @@ export function registerCommands(
   });
 
   reg('amulet.showLog', () => log.show());
+
+  // The button in the Source Control view's title bar (`scm/title` in the manifest). Its argument is
+  // the Source Control the button belongs to, which is how a multi-repository window knows which commit
+  // box to write into. Nothing here goes through the chat surface: the answer lands in Git's own box.
+  reg(GENERATE_COMMIT_COMMAND, (arg?: ScmTitleArgument) =>
+    generateCommitMessage(arg, sessions, log).catch((err: unknown) => {
+      const detail = err instanceof Error ? err.message : String(err);
+      log.error(`Commit message: ${detail}`);
+      // Nothing in this handler may fail quietly: a rejected promise behind a button press is a click that
+      // appears to have done nothing at all.
+      void vscode.window.showErrorMessage(
+        `Amulet: no commit message — ${detail}.`,
+      );
+    }),
+  );
 }
 
 async function switchModel(

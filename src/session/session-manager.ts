@@ -45,6 +45,19 @@ export class SessionManager implements vscode.Disposable {
     return this.getRuntime(this.activeCwd());
   }
 
+  /**
+   * The runtime for {@link cwd} only if one already exists, and never a new one.
+   *
+   * {@link getRuntime} creates the object on a miss, which is right for the chat surfaces and wrong for a
+   * caller that only wants to *ask* something of a child that is already up. A question that must not
+   * start a runtime — "which model is this folder on" — asks with this instead, so a feature cannot
+   * accidentally spawn pi, load every package, and create a session file for a folder the user never
+   * opened the chat on.
+   */
+  peekRuntime(cwd: string): PiRuntime | undefined {
+    return this.runtimes.get(cwd);
+  }
+
   async restartAll(): Promise<void> {
     await Promise.all(
       [...this.runtimes.values()].map((r) =>
