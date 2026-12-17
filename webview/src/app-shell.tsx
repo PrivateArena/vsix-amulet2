@@ -11,6 +11,7 @@ import { useContextSurgeryStore } from './stores/context-surgery-store';
 import { usePackagesStore } from './stores/packages-store';
 import { useMcpStore } from './stores/mcp-store';
 import { usePromptDialogStore } from './stores/prompt-dialog-store';
+import { useEnhanceStore } from './stores/enhance-store';
 import { applyPrivacyConfig } from './stores/privacy-store';
 import { applyLineBreakConfig } from './stores/line-breaks-store';
 import { applySubagentExpandConfig } from './stores/subagent-expand-store';
@@ -79,6 +80,11 @@ export function Shell() {
       // A prompt body is read off disk for one dialog, so it never enters chat state.
       promptResource: (message) =>
         usePromptDialogStore.getState().acceptResource(message),
+      // The enhancer's throwaway child streams to the dialog that clicked, never into the transcript.
+      enhanceProgress: (message) =>
+        useEnhanceStore.getState().acceptProgress(message),
+      enhanceResult: (message) =>
+        useEnhanceStore.getState().acceptResult(message),
       // An edit list is both a badge update (the reducer) and the proof that any operation this panel
       // asked for has landed — which is what releases a card's in-flight mark. The host pushes it after
       // every history snapshot and after every op, so no timer has to guess.
@@ -139,6 +145,7 @@ export function Shell() {
   const packagesOpen = usePackagesStore((s) => s.open);
   const mcpOpen = useMcpStore((s) => s.open);
   const promptOpen = usePromptDialogStore((s) => s.target !== null);
+  const enhanceOpen = useEnhanceStore((s) => s.run !== null);
   useUnclaimedEscapeKey(
     () => {
       // A draft in progress outranks the run (`utils/composer-escape`): the second prompt typed while
@@ -160,7 +167,8 @@ export function Shell() {
       !compactionOpen &&
       !packagesOpen &&
       !mcpOpen &&
-      !promptOpen,
+      !promptOpen &&
+      !enhanceOpen,
   );
 
   // The revert this panel may still take back. The host owns the truth (`ChatState.lastRevert`, cleared
@@ -183,12 +191,18 @@ export function Shell() {
     // A prompt dialog is bound to one draft of one session: after a switch, an Insert would paste
     // the previous session's file into a draft whose offsets no longer describe the invocation.
     usePromptDialogStore.getState().close();
+    // Same binding for an enhancement: it rewrites *the draft that was there at the click*, and a
+    // rewrite nobody can Insert anywhere is a child worth stopping (close aborts a running one).
+    useEnhanceStore.getState().close();
   }, [sessionId]);
 
   // Same reason for a restart: the composer unmounts into the splash screen, so the form would be
   // editing a draft that is about to be torn down.
   useEffect(() => {
-    if (state.status.phase !== 'ready') usePromptDialogStore.getState().close();
+    if (state.status.phase !== 'ready') {
+      usePromptDialogStore.getState().close();
+      useEnhanceStore.getState().close();
+    }
   }, [state.status.phase]);
 
   // Stay on the splash until the runtime is actually up. The runtime reports

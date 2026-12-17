@@ -8,6 +8,8 @@ import type {
   CompactionEndEvent,
   CompactionStartEvent,
   ContextEditView,
+  EnhanceLevel,
+  EnhanceResult,
   ExtensionUiRequest,
   HistoryMessage,
   HostMessage,
@@ -51,6 +53,7 @@ import {
   NOTIFY_CLICK_TO_FOCUS_KEY,
   THINKING_LEVEL_KEY,
   affectsSetting,
+  enhanceSettings,
   readConfig,
   setExpandSubagent,
   setExpandThinking,
@@ -64,10 +67,21 @@ import {
 import { StreamPacer } from './stream-pacer';
 import type { Logger, PiRuntime } from '../runtime/pi-runtime';
 import {
+  buildSpawnEnv,
   getAgentVersion,
   resolveAgentDir,
   resolveBinaryPath,
 } from '../runtime/bootstrap';
+import {
+  resolveCommitTarget,
+  type LiveModelState,
+} from '../commit/commit-target';
+import {
+  buildEnhanceRequest,
+  buildEnhanceSystemPrompt,
+  cleanEnhanced,
+} from '../enhance/enhance-prompt';
+import { buildEnhanceArgs, runEnhance } from '../enhance/enhance-runner';
 import {
   approvalRequested,
   approvalSettled,
@@ -209,6 +223,11 @@ export class ChatBridge implements vscode.Disposable {
   private lastPhase: RuntimeStatus['phase'] | null = null;
   /** The one `pi install`/`pi remove`/`pi update` child this bridge is waiting on, or null when idle. */
   private packageOp: AbortController | null = null;
+  /**
+   * The Prompt-Enhancer children this surface has running, by request id. A child belongs to the
+   * surface whose click started it — that surface owns the dialog, the Stop button, and the answer.
+   */
+  private readonly enhanceRuns = new Map<number, AbortController>();
   /**
    * True between `agent_start` and the event that closes the run, across every surface on this
    * runtime. It is the gate for the reload after a package update: restarting a runtime aborts
@@ -774,6 +793,16 @@ export class ChatBridge implements vscode.Disposable {
           return;
         case 'reloadMcpServers':
           this.reloadMcp(message.opId);
+          return;
+        case 'enhancePrompt':
+          void this.enhanceDraft(
+            message.requestId,
+            message.level,
+            message.text,
+          );
+          return;
+        case 'stopEnhance':
+          this.enhanceRuns.get(message.requestId)?.abort();
           return;
         case 'requestSessions':
           await this.pushSessions();
@@ -2897,8 +2926,122 @@ export class ChatBridge implements vscode.Disposable {
     this.subagentLogs.clear();
   }
 
+  /**
+   * One Prompt-Enhancer request, end to end, on a throwaway child — never through this runtime.
+   *
+   * Same separation as the commit button (PROJECT_OVERVIEW → "A commit message is written by a
+   * throwaway child"): a rewrite must not queue behind the running turn, must not touch the
+   * session's model or thinking level, and must not cost the conversation's prompt cache. The live
+   * child is asked one question — "which model are you on" — with the same 1.5 s budget, because
+   * inheriting a model is a nicety and a hung dialog is not.
+   *
+   * Activity comes back condensed (`shared/enhance.ts`): full tool results (a whole file body for
+   * Level 2) stop here; only the one-line subject of each call crosses to the dialog. Answers are
+   * posted to *this* surface only — the id was born in its store, and the other surface has no
+   * dialog to paint them on.
+   */
+  private async enhanceDraft(
+    requestId: number,
+    level: EnhanceLevel,
+    draft: string,
+  ): Promise<void> {
+    const answer = (result: EnhanceResult): void => {
+      if (this.disposed) return;
+      this.post({ type: 'enhanceResult', requestId, result });
+    };
+    const settings = enhanceSettings();
+    const config = readConfig();
+    const binary = resolveBinaryPath(config.binaryPath);
+    if (!binary.resolved) {
+      answer({
+        ok: false,
+        reason: 'config',
+        detail: `cannot find \`${config.binaryPath}\` to run the enhancer (check amulet.binaryPath).`,
+      });
+      return;
+    }
+    const controller = new AbortController();
+    this.enhanceRuns.set(requestId, controller);
+    try {
+      const target = resolveCommitTarget({
+        configuredModel: settings.model,
+        configuredThinking: settings.thinking,
+        live: await this.enhanceLiveTarget(),
+      });
+      const result = await runEnhance({
+        command: binary.command,
+        args: buildEnhanceArgs({
+          systemPrompt: buildEnhanceSystemPrompt(level, settings.instructions),
+          model: target.model,
+          modelPattern: target.modelPattern,
+          thinking: target.thinking,
+          level,
+          loadExtensions: settings.loadExtensions,
+        }),
+        cwd: this.runtime?.cwd ?? this.sessions.activeCwd(),
+        prompt: buildEnhanceRequest(draft),
+        env: buildSpawnEnv(config),
+        level,
+        signal: controller.signal,
+        onEvent: (event) => {
+          if (this.disposed) return;
+          this.post({ type: 'enhanceProgress', requestId, event });
+        },
+      });
+      let final: EnhanceResult = result;
+      if (result.ok) {
+        const text = cleanEnhanced(result.text);
+        final = text
+          ? { ok: true, text }
+          : {
+              ok: false,
+              reason: 'empty',
+              detail: 'the model answered with only decoration.',
+            };
+      }
+      if (final.ok) {
+        this.log.info(
+          `Prompt enhance (Level ${level}, ${target.modelSource}): ${final.text.length} chars.`,
+        );
+      } else if (final.reason !== 'cancelled') {
+        this.log.warn(
+          `Prompt enhance (Level ${level}) failed (${final.reason}): ${final.detail}`,
+        );
+      }
+      answer(final);
+    } finally {
+      this.enhanceRuns.delete(requestId);
+    }
+  }
+
+  /**
+   * What the live child says it is running, for {@link enhanceDraft} — never asked of a runtime
+   * that is not ready, never waited on for more than the commit feature's budget.
+   */
+  private async enhanceLiveTarget(): Promise<LiveModelState | undefined> {
+    const runtime = this.runtime;
+    if (!runtime?.isReady) return undefined;
+    return await Promise.race([
+      runtime
+        .getState()
+        .then((state) => ({
+          model: state.model,
+          thinkingLevel: state.thinkingLevel,
+        }))
+        .catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        const timer = setTimeout(() => resolve(undefined), 1_500);
+        timer.unref?.();
+      }),
+    ]);
+  }
+
   dispose(): void {
     this.disposed = true;
+    // An enhancer child still running belongs to a webview that is gone; its dialog can never
+    // be shown again, and a child left writing into a closed pipe costs tokens for nobody.
+    for (const run of this.enhanceRuns.values()) run.abort();
+    this.enhanceRuns.clear();
     // Any bridge call still waiting for an ack belongs to a webview that is gone.
     this.bridge.dispose();
     // A package install/remove still running belongs to a webview that is gone; its output had

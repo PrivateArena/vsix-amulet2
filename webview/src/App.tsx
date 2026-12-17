@@ -7,6 +7,7 @@ import { PackagesDialog } from './components/ui/packages-dialog';
 import { McpDialog } from './components/ui/mcp-dialog';
 import { CompactionDialog } from './components/ui/compaction-dialog';
 import { PromptDialog } from './components/ui/prompt-dialog';
+import { EnhanceDialog } from './components/ui/enhance-dialog';
 import { ChatCtx } from './contexts/chat-context';
 
 import './assets/css/styles.scss';
@@ -24,6 +25,7 @@ export function App() {
       <PackagesDialog />
       <McpDialog />
       <PromptDialog />
+      <EnhanceDialog />
     </ChatCtx>
   );
 }

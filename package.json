@@ -2,7 +2,7 @@
   "name": "amulet",
   "displayName": "Amulet — Pi Agent for VS Code",
   "description": "AI coding agent for VS Code, powered by the pi runtime.",
-  "version": "1.0.77",
+  "version": "1.0.79",
   "publisher": "gunir",
   "private": true,
   "icon": "media/icon.png",
@@ -386,6 +386,50 @@
           "default": false,
           "order": 22,
           "markdownDescription": "Let the commit-message request load your pi packages like a normal `pi` run. **Off is the fast path**: no permission gate to satisfy, no MCP servers to connect, no package load. Turn it on when the model you are on comes from a provider that an extension registers (`pi.registerProvider`) — with the packages off, that provider does not exist, and the generation fails to authenticate to it."
+        },
+        "amulet.enhanceModel": {
+          "type": "string",
+          "default": "",
+          "order": 23,
+          "markdownDescription": "Model used by the **Prompt Enhancer** (for example `openai/gpt-mini` to pick a cheaper one for this task). Leave empty to use the model the chat is currently on, which is what **inherited** means: a live session is asked for its own model, and with no session running, pi's default is used."
+        },
+        "amulet.enhanceThinkingLevel": {
+          "type": "string",
+          "enum": [
+            "inherit",
+            "off",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "enumDescriptions": [
+            "Use the thinking level of the current chat session.",
+            "No reasoning at all - the fastest rewrite.",
+            "Minimal reasoning effort.",
+            "Low reasoning effort (the default: the structure comes from the rewrite prompt, not from thinking).",
+            "Medium reasoning effort.",
+            "High reasoning effort.",
+            "Extra-high reasoning effort.",
+            "Maximum reasoning effort."
+          ],
+          "default": "low",
+          "order": 24,
+          "markdownDescription": "How much the enhancer model is allowed to think. It is deliberately *not* the chat's level: a rewrite is a polishing task, and a lower level is both faster and cheaper. Like the commit level, this also picks the request's sampling parameters from `samplingParamsByThinkingLevel`. Never restarts the runtime: the level is written on a throwaway child's command line, not on your session."
+        },
+        "amulet.enhanceInstructions": {
+          "type": "string",
+          "default": "",
+          "order": 25,
+          "markdownDescription": "Rules appended to the enhancer's rewrite prompt (for example `Always end with an explicit acceptance checklist. Keep the rewritten prompt under 200 words.`). Empty uses the built-in rewrite prompt alone."
+        },
+        "amulet.enhanceLoadExtensions": {
+          "type": "boolean",
+          "default": false,
+          "order": 26,
+          "markdownDescription": "Let the enhancer's request load your pi packages like a normal `pi` run. **Off is the fast path**: no permission gate to satisfy, no MCP servers to connect, no package load. Turn it on when the model you are on comes from a provider that an extension registers (`pi.registerProvider`) — with the packages off, that provider does not exist, and the rewrite fails to authenticate to it."
         }
       }
     }

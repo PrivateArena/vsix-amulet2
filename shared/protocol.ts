@@ -18,7 +18,16 @@
 
 import type { PrivacyRule } from './privacy';
 import type { BridgeCapabilities } from './bridge-protocol';
+import type { EnhanceEvent, EnhanceLevel, EnhanceResult } from './enhance';
 import type { McpExposure, McpServerRow } from './pi-mcp';
+
+/** The Prompt Enhancer shapes the dialogs read, re-exported so `shared/protocol.ts` stays the one manifest. */
+export type {
+  EnhanceEvent,
+  EnhanceFailure,
+  EnhanceLevel,
+  EnhanceResult,
+} from './enhance';
 
 /** The MCP row shapes the dialogs read, re-exported so `shared/protocol.ts` stays the one manifest. */
 export type { McpExposure, McpServerRow, McpScope } from './pi-mcp';
@@ -1197,7 +1206,23 @@ export type WebviewMessage =
       exposure: McpExposure;
     }
   /** Restart the pi runtimes so they connect what the `mcp.json` files now say. */
-  | { type: 'reloadMcpServers'; opId: number };
+  | { type: 'reloadMcpServers'; opId: number }
+  /**
+   * Rewrite the composer draft into a thorough prompt (**Prompt Enhancer**). The host runs the
+   * rewrite on a throwaway pi child — Level 1 with no tools, Level 2 with a read-only file toolset
+   * — never through the session's child, so a polish cannot queue behind a turn, cannot touch the
+   * session's model or thinking level, and cannot cost the conversation's prompt cache. Activity
+   * streams back on `enhanceProgress` and the answer on `enhanceResult`, both carrying this
+   * {@link requestId}; the surface owns the id and only accepts its own answers.
+   */
+  | {
+      type: 'enhancePrompt';
+      requestId: number;
+      level: EnhanceLevel;
+      text: string;
+    }
+  /** End the enhancement behind {@link requestId}: the child is killed and the answer says `cancelled`. */
+  | { type: 'stopEnhance'; requestId: number };
 
 /** Messages sent from the extension host to the webview. */
 export type HostMessage =
@@ -1321,7 +1346,14 @@ export type HostMessage =
   /** Answer to `requestMcpServers`. */
   | { type: 'mcpServers'; result: McpListResult }
   /** Outcome of an enable / disable / exposure / reload, shown inline in the dialog. */
-  | { type: 'mcpOpResult'; result: McpOpResult };
+  | { type: 'mcpOpResult'; result: McpOpResult }
+  /** One condensed activity event of a running enhancement (tool rows and the live text). */
+  | { type: 'enhanceProgress'; requestId: number; event: EnhanceEvent }
+  /**
+   * Final outcome of an enhancement: on `ok` the text is the cleaned rewrite the dialog offers to
+   * Insert or Copy; every failure arrives as a sentence, never as a silence.
+   */
+  | { type: 'enhanceResult'; requestId: number; result: EnhanceResult };
 
 // ============================================================================
 // Context surgery (Omit / Edit context content / Revert)

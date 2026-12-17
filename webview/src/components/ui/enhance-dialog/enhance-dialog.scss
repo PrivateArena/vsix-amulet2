@@ -1,0 +1,247 @@
+/* Prompt Enhancer dialog — the same surface language as the other panel dialogs, scoped to en-*.
+   No transitions and no spinners-that-animate: the child's own activity is the motion here. */
+
+.en-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--amulet-bg) 55%, transparent);
+}
+
+.en-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(760px, 100%);
+  max-height: calc(100vh - 32px);
+  padding: 12px 14px 14px;
+  border: 1px solid
+    color-mix(in srgb, var(--amulet-border-strong) 62%, transparent);
+  border-radius: var(--amulet-radius-md);
+  background: var(--amulet-surface-elevated);
+  box-shadow:
+    var(--amulet-shadow-lg),
+    inset 0 1px var(--amulet-highlight);
+  overflow: hidden;
+}
+
+.en-dialog:focus,
+.en-dialog:focus-visible {
+  outline: none;
+}
+
+.en-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+}
+
+.en-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--amulet-monospace);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--amulet-fg);
+}
+
+.en-kind {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amulet-muted) 22%, transparent);
+  font-family: inherit;
+  font-size: var(--amulet-type-xs);
+  font-weight: 500;
+  color: var(--amulet-muted);
+}
+
+.en-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.en-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  /* The body is the only scrolling part, so the head and the buttons stay reachable. */
+  min-height: 0;
+}
+
+/* One activity row: the child's tool call, header-shaped like the subagent card's nested rows. */
+.en-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--amulet-type-sm);
+  color: var(--amulet-fg-muted);
+}
+
+.en-row-icon {
+  flex: none;
+  display: inline-flex;
+  align-self: center;
+  color: var(--amulet-fg-faint);
+}
+
+.en-row-done .en-row-icon {
+  color: var(--amulet-success);
+}
+
+.en-row-error .en-row-icon {
+  color: var(--amulet-warning);
+}
+
+.en-row-name {
+  flex: none;
+  font-family: var(--amulet-monospace);
+  font-size: var(--amulet-type-xs);
+  font-weight: 600;
+  color: var(--amulet-fg);
+}
+
+.en-row-target {
+  display: inline-flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--amulet-monospace);
+  font-size: var(--amulet-type-xs);
+  color: var(--amulet-fg-muted);
+}
+
+/* The directory takes the ellipsis; the name keeps its characters (the nested row's split). */
+.en-row-dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  color: var(--amulet-fg-faint);
+}
+
+.en-row-file {
+  flex: 0 1 auto;
+  min-width: 4ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.en-row-dur {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--amulet-type-xs);
+  color: var(--amulet-fg-faint);
+}
+
+/* After the answer: the Level-2 trace folds above the preview — proof of what was read, not the point. */
+.en-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--amulet-border-strong) 40%, transparent);
+}
+
+.en-trace-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--amulet-type-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--amulet-muted);
+}
+
+/* Text the child is writing: the draft live, or an interim message it already finished. */
+.en-draft {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 2px solid
+    color-mix(in srgb, var(--amulet-border-strong) 60%, transparent);
+  border-radius: var(--amulet-radius-sm);
+  background: color-mix(in srgb, var(--amulet-input-bg) 55%, transparent);
+  color: var(--amulet-fg-muted);
+  font-family: var(--amulet-monospace);
+  font-size: var(--amulet-type-sm);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.en-draft-live {
+  color: var(--amulet-fg);
+}
+
+/* The rewrite, exactly as Insert would put it in the composer. */
+.en-preview {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--amulet-input-border);
+  border-radius: var(--amulet-radius-sm);
+  background: var(--amulet-input-bg);
+  color: var(--amulet-fg);
+  font-family: var(--amulet-monospace);
+  font-size: var(--amulet-type-sm);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.en-error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--amulet-warning);
+  border-radius: var(--amulet-radius-sm);
+  background: color-mix(in srgb, var(--amulet-warning) 10%, transparent);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--amulet-fg);
+}
+
+.en-note {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--amulet-muted);
+}
+
+.en-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: none;
+}
+
+.en-foot-note {
+  font-size: var(--amulet-type-xs);
+  color: var(--amulet-muted);
+}
+
+.en-foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

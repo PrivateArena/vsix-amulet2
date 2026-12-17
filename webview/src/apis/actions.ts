@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  EnhanceLevel,
   ExtensionUiResponse,
   McpExposure,
   PackageScope,
@@ -230,6 +231,18 @@ export const actions = {
   /** Restart the pi runtimes so they connect what the `mcp.json` files now say. */
   reloadMcpServers: (opId: number) =>
     postMessage({ type: 'reloadMcpServers', opId }),
+
+  // prompt enhancer
+  /**
+   * Rewrite {@link text} into a thorough prompt on a throwaway pi child (**Prompt Enhancer**).
+   * The caller owns the id and only accepts the activity and the answer that carry it, so a run
+   * whose dialog has closed cannot paint the next one.
+   */
+  enhancePrompt: (requestId: number, level: EnhanceLevel, text: string) =>
+    postMessage({ type: 'enhancePrompt', requestId, level, text }),
+  /** End the child behind {@link requestId}; the answer arrives as `cancelled`. */
+  stopEnhance: (requestId: number) =>
+    postMessage({ type: 'stopEnhance', requestId }),
 
   // provider login / auth.json
   requestAuthStatus: () => postMessage({ type: 'requestAuthStatus' }),

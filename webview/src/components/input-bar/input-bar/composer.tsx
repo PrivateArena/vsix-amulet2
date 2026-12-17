@@ -41,6 +41,7 @@ import { CompactionHistory } from '../compaction-history';
 import { ExtensionCommands } from '../extension-commands';
 import { ModelPicker } from '../model-picker';
 import { ReasoningSelect } from '../reasoning-select';
+import { EnhanceSelect } from '../enhance-select';
 import { formatByteSize } from '../../../utils/format';
 import './input-bar.scss';
 
@@ -560,6 +561,11 @@ export const InputBar = forwardRef<HTMLTextAreaElement, {}>(
             </span>
             <span className="toolbar-hide-narrow">
               <ReasoningSelect />
+            </span>
+            {/* The Prompt Enhancer: the click opens the level menu, and choosing a level is the intent —
+                a misclick can never start a model call the way a one-press Enhance button would. */}
+            <span className="toolbar-hide-narrow">
+              <EnhanceSelect />
             </span>
           </div>
           <div className="input-toolbar-group">

@@ -176,6 +176,33 @@ export function commitSettings(): CommitSettings {
 }
 
 /**
+ * What the **Prompt Enhancer** asks for. Same route as {@link CommitSettings}: a rewrite runs on a
+ * throwaway pi child started per click (`src/enhance/enhance-runner.ts`), so every key is read at
+ * click time and none of them is a restart key. Level 2 differs from the commit call in one way
+ * only: the child gets a read-only file toolset, so it can ground the rewrite in real paths.
+ */
+export interface EnhanceSettings {
+  /** `amulet.enhanceModel`; empty means "whatever the chat is on". */
+  model: string;
+  /** `amulet.enhanceThinkingLevel`; `inherit` copies the live session's level. */
+  thinking: string;
+  /** `amulet.enhanceInstructions`; appended to the built-in rewrite prompt. */
+  instructions: string;
+  /** `amulet.enhanceLoadExtensions`; let the one-shot child load the user's pi packages. */
+  loadExtensions: boolean;
+}
+
+export function enhanceSettings(): EnhanceSettings {
+  const cfg = vscode.workspace.getConfiguration(SECTION);
+  return {
+    model: cfg.get<string>('enhanceModel', '').trim(),
+    thinking: (cfg.get<string>('enhanceThinkingLevel', 'low') || 'low').trim(),
+    instructions: cfg.get<string>('enhanceInstructions', '').trim(),
+    loadExtensions: cfg.get<boolean>('enhanceLoadExtensions', false),
+  };
+}
+
+/**
  * The user name the built-in privacy rule censors. `os.userInfo()` is the only portable source (a
  * Windows service can have neither `USER` nor `LOGNAME`), and a machine that cannot say who is
  * running gets no built-in rule rather than a crash at activation.
