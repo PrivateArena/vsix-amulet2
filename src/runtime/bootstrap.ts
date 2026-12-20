@@ -147,12 +147,13 @@ export function buildStartupArgs(
     // respawn exists at all. See `PiRuntime.switchSession`.
     args.push('--session', sessionPath);
   }
-  if (config.defaultModel && !sessionPath) {
-    // `amulet.defaultModel` is the model a *new* session starts on. Command line wins over what
-    // the session file records, so passing it on a resume would silently move an ongoing
-    // conversation to another model — which drops the thinking blocks pi replayed and busts the
-    // provider prompt cache for the whole context. A resumed session keeps its own model.
-    args.push('--model', config.defaultModel);
+  const startupModel = config.lastModel || config.defaultModel;
+  if (startupModel && !sessionPath) {
+    // The last explicit pick wins for a *new* session, with `amulet.defaultModel` as the fallback.
+    // Command line beats the session file on a fresh start, never on a resume.
+    // Passing either setting on a resume would move the conversation and drop replayed thinking blocks.
+    // A resumed session keeps its own model and provider prompt cache.
+    args.push('--model', startupModel);
   }
   // The bridge goes in before the user's own arguments: `amulet.extraArgs` is the last word on how
   // the child starts, and a flag appended after it could be swallowed by a value-style argument.

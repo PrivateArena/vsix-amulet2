@@ -22,6 +22,12 @@ export interface PiConfig {
   binaryPath: string;
   agentDir: string;
   defaultModel: string;
+  /**
+   * The last model explicitly picked in chat, in pi's `provider/modelId` form.
+   * It is used for a fresh session and falls back to `defaultModel` or pi when empty.
+   * Picking a model writes it globally without restarting the child.
+   */
+  lastModel: string;
   /** `disabled` (default) leaves the runtime's thinking level untouched. */
   thinkingLevel: ThinkingLevelSetting;
   autoCompact: boolean;
@@ -91,6 +97,7 @@ export function readConfig(): PiConfig {
     binaryPath: get<string>('binaryPath', 'pi').trim() || 'pi',
     agentDir: get<string>('agentDir', '').trim(),
     defaultModel: get<string>('defaultModel', '').trim(),
+    lastModel: get<string>('lastModel', '').trim(),
     thinkingLevel: get<ThinkingLevelSetting>('thinkingLevel', 'disabled'),
     autoCompact: get<boolean>('autoCompact', true),
     autoRetry: get<boolean>('autoRetry', true),
@@ -324,6 +331,25 @@ export const NOTIFY_STICKY_KEY = `${SECTION}.notifySticky`;
 
 /** Config key behind the "Click to focus" toggle (`NotifySettings.clickToFocus`). */
 export const NOTIFY_CLICK_TO_FOCUS_KEY = `${SECTION}.notifyClickToFocus`;
+
+/** Config key for the model remembered from the last explicit chat pick. */
+export const LAST_MODEL_KEY = `${SECTION}.lastModel`;
+
+/** The property name under {@link SECTION}, for the global last-model write. */
+const LAST_MODEL_PROP = 'lastModel';
+
+/**
+ * Remember the model a human explicitly picked, without restarting the runtime.
+ * @returns false when the global setting already holds this model.
+ */
+export async function setLastModel(modelKey: string): Promise<boolean> {
+  const value = modelKey.trim();
+  if (!value) return false;
+  const cfg = vscode.workspace.getConfiguration(SECTION);
+  if (cfg.inspect(LAST_MODEL_PROP)?.globalValue === value) return false;
+  await cfg.update(LAST_MODEL_PROP, value, vscode.ConfigurationTarget.Global);
+  return true;
+}
 
 /** Config key for the startup thinking level (`disabled` = leave the runtime alone). */
 export const THINKING_LEVEL_KEY = `${SECTION}.thinkingLevel`;

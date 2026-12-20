@@ -1,7 +1,7 @@
 import { resolve as resolvePath } from 'node:path';
 import { RpcClient } from '../rpc/rpc-client';
 import { parseCommandInvocation } from '../../shared/command-invocation';
-import { chooseThinkingLevel } from '../../shared/thinking-memory';
+import { chooseThinkingLevel, modelKeyOf } from '../../shared/thinking-memory';
 import {
   buildSpawnEnv,
   buildStartupArgs,
@@ -272,10 +272,10 @@ export class PiRuntime {
    * The thinking level is not one of them any more: it belongs to the model, so it is decided with
    * the model by {@link syncThinkingLevel} rather than here.
    *
-   * `amulet.defaultModel` is deliberately absent: it is the model a *new* session starts on and is
-   * applied as a spawn argument (see `buildStartupArgs`). A resumed session keeps the model its own
-   * file records — re-pinning it here would change the model mid-conversation, which makes pi drop
-   * the replayed thinking blocks and invalidate the provider prompt cache for the whole context.
+   * `amulet.defaultModel` and `amulet.lastModel` are deliberately absent from wire settings.
+   * They are spawn arguments for a *new* session (see `buildStartupArgs`).
+   * A resumed session keeps the model its own file records.
+   * Re-pinning either setting here would drop replayed thinking blocks and invalidate the provider prompt cache.
    */
   private async applySettings(
     client: RpcClient,
@@ -335,6 +335,39 @@ export class PiRuntime {
         `Could not apply thinking level: ${err instanceof Error ? err.message : String(err)}`,
       );
       return null;
+    }
+  }
+
+  /**
+   * Put a new RPC session on the last model picked while this child was running.
+   *
+   * pi captures the spawn's `--model` when it creates a session through `new_session`.
+   * A pick made after the child started would otherwise be lost on the next New chat.
+   * Resolve the remembered identity against pi's own model list and send the same `set_model` operation the picker uses.
+   * A resumed session never calls this method: its recorded model is part of the prompt-cache asset.
+   */
+  private async syncLastModel(client: RpcClient): Promise<void> {
+    const lastModel = this.getConfig().lastModel;
+    if (!lastModel) return;
+    try {
+      const current = await client.getState();
+      if (modelKeyOf(current.model) === lastModel) return;
+      const models = await client.getAvailableModels();
+      const model = models.find(
+        (candidate) => modelKeyOf(candidate) === lastModel,
+      );
+      if (!model) {
+        this.log.warn(
+          `Remembered model ${lastModel} is not available; keeping the new session's model.`,
+        );
+        return;
+      }
+      await client.setModel(model.provider, model.id);
+      this.log.info(`New chat model: ${lastModel} (remembered).`);
+    } catch (err) {
+      this.log.warn(
+        `Could not apply the remembered model: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -470,8 +503,11 @@ export class PiRuntime {
     // remembered file have to go before the command runs.
     this.pendingSessionPath = undefined;
     this.loadedSessionPath = undefined;
-    await client.newSession();
+    const result = await client.newSession();
     await this.rememberCurrentSession(client);
+    // The spawn's --model is captured by pi for RPC new_session too. If the remembered pick changed
+    // while this child was running, put it back explicitly before applying the remembered level.
+    if (!result?.cancelled) await this.syncLastModel(client);
     // A fresh session re-resolves its level from pi's settings, so the model's remembered level has
     // to be asked for again — "New chat" must not silently move the same model back to the default.
     await this.syncThinkingLevel();

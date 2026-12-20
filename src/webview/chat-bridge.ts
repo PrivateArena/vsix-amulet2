@@ -60,6 +60,7 @@ import {
   readConfig,
   setExpandSubagent,
   setExpandThinking,
+  setLastModel,
   setNotifyClickToFocus,
   setNotifySticky,
   setPrivacyMode,
@@ -683,18 +684,25 @@ export class ChatBridge implements vscode.Disposable {
           await Promise.all([this.pushStats(), this.pushSessions()]);
           return;
         case 'setModel':
-          await runtime?.setModel(message.provider, message.modelId);
+          if (runtime) {
+            await runtime.setModel(message.provider, message.modelId);
+            await this.rememberLastModel(runtime);
+          }
           await this.pushState();
           await this.pushThinkingLevels();
           // The window belongs to the model, so the usage percentage changes with it.
           await this.pushStats();
           return;
-        case 'cycleModel':
-          await runtime?.cycleModel();
+        case 'cycleModel': {
+          if (runtime) {
+            await runtime.cycleModel();
+            await this.rememberLastModel(runtime);
+          }
           await this.pushState();
           await this.pushThinkingLevels();
           await this.pushStats();
           return;
+        }
         case 'setThinkingLevel':
           if (runtime) {
             await runtime.setThinkingLevel(message.level);
@@ -1237,6 +1245,27 @@ export class ChatBridge implements vscode.Disposable {
     if (!runtime?.isReady) return;
     const applied = await runtime.syncThinkingLevel();
     if (applied) await this.pushState();
+  }
+
+  /**
+   * Remember the model a human explicitly picked for the next fresh chat.
+   *
+   * The identity comes from `get_state`, never from the surface.
+   * A concurrent model change cannot make the click name a different model.
+   * Startup defaults and session restores do not call this method.
+   * Only an explicit picker or cycle action writes the preference.
+   */
+  private async rememberLastModel(runtime: PiRuntime): Promise<void> {
+    try {
+      const modelKey = modelKeyOf((await runtime.getState()).model);
+      if (!modelKey) return;
+      await setLastModel(modelKey);
+    } catch (err) {
+      // The model switch itself already succeeded; a failed preference write must not undo it.
+      this.log.warn(
+        `Could not remember the last model: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   /**

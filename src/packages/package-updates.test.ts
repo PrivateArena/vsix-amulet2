@@ -30,6 +30,7 @@ const config = (): PiConfig => ({
   binaryPath: 'pi',
   agentDir: '',
   defaultModel: '',
+  lastModel: '',
   thinkingLevel: 'medium',
   autoCompact: true,
   autoRetry: true,

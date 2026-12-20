@@ -16,6 +16,7 @@ function config(overrides: Partial<PiConfig> = {}): PiConfig {
     binaryPath: 'pi',
     agentDir: '',
     defaultModel: '',
+    lastModel: '',
     thinkingLevel: 'disabled',
     autoCompact: true,
     autoRetry: true,
@@ -39,6 +40,16 @@ describe('buildStartupArgs', () => {
     expect(args).toEqual(['--model', 'anthropic/claude-sonnet-5']);
   });
 
+  it('prefers the remembered model over the configured default for a fresh session', () => {
+    const args = buildStartupArgs(
+      config({
+        defaultModel: 'anthropic/claude-sonnet-5',
+        lastModel: 'local/qwen3.8-flash-next',
+      }),
+    );
+    expect(args).toEqual(['--model', 'local/qwen3.8-flash-next']);
+  });
+
   it('names the session file when resuming', () => {
     const args = buildStartupArgs(
       config(),
@@ -52,7 +63,10 @@ describe('buildStartupArgs', () => {
 
   it('does not override the model of a resumed session', () => {
     const args = buildStartupArgs(
-      config({ defaultModel: 'anthropic/claude-haiku-5' }),
+      config({
+        defaultModel: 'anthropic/claude-haiku-5',
+        lastModel: 'local/qwen3.8-flash-next',
+      }),
       '/home/u/.pi/agent/sessions/x/one.jsonl',
     );
     expect(args).not.toContain('--model');

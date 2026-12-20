@@ -2,7 +2,7 @@
   "name": "amulet",
   "displayName": "Amulet — Pi Agent for VS Code",
   "description": "AI coding agent for VS Code, powered by the pi runtime.",
-  "version": "1.0.80",
+  "version": "1.0.81",
   "publisher": "gunir",
   "private": true,
   "icon": "media/icon.png",
@@ -193,6 +193,13 @@
           "default": "",
           "order": 2,
           "markdownDescription": "Optional default model pattern passed to the runtime at startup (for example `anthropic/claude-sonnet-5` or `provider/id:thinking`). Leave empty to use the runtime's configured default."
+        },
+        "amulet.lastModel": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "order": 28,
+          "markdownDescription": "Last model explicitly picked in chat, in `provider/modelId` form. Amulet writes this global preference when you pick or cycle a model; a fresh chat uses it instead of `amulet.defaultModel` or pi's configured default. Resuming a session keeps that session's model. Clear it and restart the runtime to use the fallback again. Picking a model does not restart pi."
         },
         "amulet.thinkingLevel": {
           "type": "string",

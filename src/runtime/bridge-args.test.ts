@@ -26,6 +26,7 @@ function config(overrides: Partial<PiConfig> = {}): PiConfig {
     binaryPath: 'pi',
     agentDir: '',
     defaultModel: '',
+    lastModel: '',
     thinkingLevel: 'disabled',
     autoCompact: true,
     autoRetry: true,
