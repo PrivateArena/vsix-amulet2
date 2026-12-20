@@ -15,6 +15,7 @@ import { useEnhanceStore } from './stores/enhance-store';
 import { applyPrivacyConfig } from './stores/privacy-store';
 import { applyLineBreakConfig } from './stores/line-breaks-store';
 import { applySubagentExpandConfig } from './stores/subagent-expand-store';
+import { applyThinkingMemoryConfig } from './stores/thinking-memory-store';
 import { applyNotifyConfig } from './stores/notify-store';
 import { applyReducedMotionConfig } from './stores/reduced-motion-store';
 import { useSessionInfoStore } from './stores/session-info-store';
@@ -111,15 +112,16 @@ export function Shell() {
         dispatch({ type: 'host', message });
       },
       // `config` carries store flags (expandThinking, the censoring rules, the line-break and alert
-      // preferences) and they are all rendering state rather than chat state: none of them
-      // ever enters the transcript, only its painting — or, for Reduced motion, how often that
-      // painting is asked for at all, which is decided by the host bridge and mirrored here.
+      // preferences, the per-model thinking memory) and they are all rendering state rather than chat
+      // state: none of them ever enters the transcript, only its painting — or, for Reduced motion, how
+      // often that painting is asked for at all, which is decided by the host bridge and mirrored here.
       config: (message) => {
         applyPrivacyConfig(message.config);
         applySubagentExpandConfig(message.config);
         applyLineBreakConfig(message.config);
         applyNotifyConfig(message.config);
         applyReducedMotionConfig(message.config);
+        applyThinkingMemoryConfig(message.config);
         dispatch({ type: 'host', message });
       },
     };

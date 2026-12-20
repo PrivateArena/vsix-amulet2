@@ -74,6 +74,13 @@ export const FALLBACK_THINKING_LEVELS: ThinkingLevel[] = [
  */
 export type ThinkingLevelSetting = 'disabled' | ThinkingLevel;
 
+/**
+ * The thinking level picked for one model, keyed by pi's own `provider/modelId`
+ * (`local/qwen3.8-flash-next`) — the spelling of `amulet.thinkingByModel`, of pi's
+ * `modelThinkingLevels`, and of `modelKeyOf()` in `shared/thinking-memory.ts`.
+ */
+export type ThinkingMemory = Record<string, ThinkingLevel>;
+
 export interface TextBlock {
   type: 'text';
   text: string;
@@ -963,6 +970,12 @@ export type WebviewMessage =
   | { type: 'setModel'; provider: string; modelId: string }
   | { type: 'cycleModel' }
   | { type: 'setThinkingLevel'; level: ThinkingLevel }
+  /**
+   * Drop the level `amulet.thinkingByModel` remembers for the model this runtime is on, so the next
+   * switch to it lands on pi's own answer instead. The surface names no model: the host reads the
+   * one the runtime reported, which is the only spelling that cannot be aimed at another model.
+   */
+  | { type: 'forgetThinkingLevel' }
   | { type: 'compact' }
   | { type: 'requestModels' }
   | { type: 'requestThinkingLevels' }
@@ -1614,5 +1627,12 @@ export interface WebviewConfig {
   privacyRules: PrivacyRule[];
   /** Why a declared rule is missing from {@link privacyRules} — logged host-side, never silent. */
   privacyRuleIssues?: string[];
+  /**
+   * The levels humans have picked per model (`amulet.thinkingByModel`), after the host dropped
+   * anything a runtime could not honour. Echoed so the picker can say that the level it shows is
+   * one the human asked this model to run on: a level that moves by itself is only confusing when
+   * nothing names where it came from. The host applies the map; the webview only reads it.
+   */
+  thinkingByModel: ThinkingMemory;
   autoExpandEditLineThreshold?: number;
 }

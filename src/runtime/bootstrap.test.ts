@@ -24,6 +24,7 @@ function config(overrides: Partial<PiConfig> = {}): PiConfig {
     preserveLineBreaks: true,
     privacyMode: false,
     privacyRules: [],
+    thinkingByModel: {},
     contextEditing: true,
     extraArgs: [],
     ...overrides,

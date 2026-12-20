@@ -18,6 +18,7 @@ const config = (binaryPath: string): PiConfig => ({
   preserveLineBreaks: true,
   privacyMode: false,
   privacyRules: [],
+  thinkingByModel: {},
   contextEditing: true,
   extraArgs: [],
 });

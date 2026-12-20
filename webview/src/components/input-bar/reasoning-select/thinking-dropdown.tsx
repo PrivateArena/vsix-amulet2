@@ -4,6 +4,7 @@ import {
   LuChevronDown,
   LuChevronUp,
   LuCircleSlash,
+  LuEraser,
   LuPower,
 } from 'react-icons/lu';
 import { actions } from '../../../apis/actions';
@@ -13,7 +14,9 @@ import {
   thinkingLabel,
 } from '../../../constants/thinking-level';
 import { useChatState } from '../../../contexts/chat-context';
+import { useRememberedThinking } from '../../../stores/thinking-memory-store';
 import type { ThinkingLevel } from '../../../../../shared/protocol';
+import { modelKeyOf } from '../../../../../shared/thinking-memory';
 import { Button } from '../../ui/button';
 import { Menu, MenuItem } from '../../ui/menu-item';
 
@@ -29,21 +32,26 @@ function orderLevels(levels: ThinkingLevel[]): ThinkingLevel[] {
   return [...known, ...extra];
 }
 
-export function ReasoningSelect() {
-  const { thinkingLevel: value, thinkingLevels, session } = useChatState();
-  // Nothing has reached the webview from the runtime yet: we cannot claim the
-  // level is disabled, only that we do not know it.
-  const known = session != null || value != null;
-
-  const raw =
-    thinkingLevels.length > 0 ? thinkingLevels : FALLBACK_THINKING_LEVELS;
-  // The runtime can report a level the (stale) capability list lacks — keep it,
-  // and let `orderLevels` place it rather than bolting it on at the end.
-  const levels = orderLevels(
-    value && !raw.includes(value) ? [...raw, value] : raw,
-  );
-
-  const items: MenuItem[] = [
+/**
+ * The rows of the picker: the level the runtime reports as current (or the "Disabled" row when it
+ * reports none), every level the model offers, and — topmost — the control that forgets what is
+ * remembered for this model.
+ *
+ * A separate function because the order is the whole design: the list is built weakest-first and then
+ * reversed, so what goes in last is what the human sees first, and only a function says which of those
+ * a row means.
+ */
+export function thinkingMenuItems(args: {
+  levels: ThinkingLevel[];
+  /** The level the runtime reports, or null when it reports none. */
+  value: ThinkingLevel | null;
+  /** Whether anything has reached the webview from the runtime yet. */
+  known: boolean;
+  /** The level `amulet.thinkingByModel` holds for this model, which is what "Forget" would undo. */
+  remembered?: ThinkingLevel;
+}): MenuItem[] {
+  const { levels, value, known, remembered } = args;
+  return [
     // `levels` is ascending and the menu renders upward, so this lands bottom-most.
     ...(known && value == null
       ? [
@@ -65,7 +73,43 @@ export function ReasoningSelect() {
       kind: 'toggle' as const,
       checked: level === value,
     })),
+    // Last in the list, so the reverse puts it at the top: an action on the memory, not one more
+    // level to choose.
+    ...(remembered
+      ? [
+          {
+            label: 'Forget thinking level',
+            id: 'forget',
+            icon: LuEraser,
+            onSelect: () => actions.forgetThinkingLevel(),
+          },
+        ]
+      : []),
   ].reverse();
+}
+
+export function ReasoningSelect() {
+  const { thinkingLevel: value, thinkingLevels, session } = useChatState();
+  // Nothing has reached the webview from the runtime yet: we cannot claim the
+  // level is disabled, only that we do not know it.
+  const known = session != null || value != null;
+
+  // The model the runtime reported, in the spelling `amulet.thinkingByModel` uses, and what that map
+  // holds for it. It is shown because a level that arrived on its own reads as a glitch unless
+  // something names where it came from — and the same name is what **Forget thinking level** undoes.
+  const modelKey = modelKeyOf(session?.model);
+  const remembered = useRememberedThinking(session?.model);
+  const shownBecauseRemembered = remembered != null && remembered === value;
+
+  const raw =
+    thinkingLevels.length > 0 ? thinkingLevels : FALLBACK_THINKING_LEVELS;
+  // The runtime can report a level the (stale) capability list lacks — keep it,
+  // and let `orderLevels` place it rather than bolting it on at the end.
+  const levels = orderLevels(
+    value && !raw.includes(value) ? [...raw, value] : raw,
+  );
+
+  const items = thinkingMenuItems({ levels, value, known, remembered });
 
   const currentLabel = known ? thinkingLabel(value) : '…';
   // Re-ask the runtime on open; pi offers no model-changed event, so this is the
@@ -75,6 +119,7 @@ export function ReasoningSelect() {
   return (
     <Menu
       items={items}
+      id="thinking-level-menu"
       onOpen={refresh}
       triggerIcon={known && value == null ? LuCircleSlash : LuBrain}
       label={`Thinking: ${currentLabel}`}
@@ -96,7 +141,9 @@ export function ReasoningSelect() {
               ? 'Waiting for the pi runtime…'
               : value == null
                 ? 'No thinking level applied — using the pi and model defaults'
-                : `Thinking level: ${currentLabel}`
+                : shownBecauseRemembered
+                  ? `Thinking level: ${currentLabel} — remembered for ${modelKey}`
+                  : `Thinking level: ${currentLabel}`
           }
           {...triggerProps}>
           {currentLabel}

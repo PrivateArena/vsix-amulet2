@@ -34,6 +34,7 @@ import {
   stripCompactionBoundaries,
 } from '../../shared/session-entries';
 import { FALLBACK_THINKING_LEVELS } from '../../shared/protocol';
+import { modelKeyOf } from '../../shared/thinking-memory';
 import {
   stripEventImages,
   stripHistoryImagePayloads,
@@ -44,6 +45,7 @@ import {
   type PromptResourceResult,
 } from '../prompts/prompt-resource';
 import {
+  clearThinkingForModel,
   EXPAND_SUBAGENT_KEY,
   EXPAND_THINKING_KEY,
   PRIVACY_KEYS,
@@ -51,6 +53,7 @@ import {
   REDUCED_MOTION_KEY,
   NOTIFY_STICKY_KEY,
   NOTIFY_CLICK_TO_FOCUS_KEY,
+  THINKING_BY_MODEL_KEY,
   THINKING_LEVEL_KEY,
   affectsSetting,
   enhanceSettings,
@@ -62,6 +65,7 @@ import {
   setPrivacyMode,
   setPreserveLineBreaks,
   setReducedMotion,
+  setThinkingForModel,
   webviewConfig,
 } from '../config';
 import { StreamPacer } from './stream-pacer';
@@ -366,12 +370,18 @@ export class ChatBridge implements vscode.Disposable {
         affectsSetting(e, REDUCED_MOTION_KEY) ||
         affectsSetting(e, NOTIFY_STICKY_KEY) ||
         affectsSetting(e, NOTIFY_CLICK_TO_FOCUS_KEY) ||
+        affectsSetting(e, THINKING_BY_MODEL_KEY) ||
         PRIVACY_KEYS.some((key) => affectsSetting(e, key))
       ) {
         this.postConfig();
       }
-      if (affectsSetting(e, THINKING_LEVEL_KEY)) {
-        void this.applyThinkingLevelSetting();
+      // Both settings answer the same question about the model this runtime is on, so one call
+      // decides it: the level remembered for this model, else the global one, else nothing.
+      if (
+        affectsSetting(e, THINKING_LEVEL_KEY) ||
+        affectsSetting(e, THINKING_BY_MODEL_KEY)
+      ) {
+        void this.applyThinkingPreference();
       }
     });
     this.subscriptions.push(() => configSub.dispose());
@@ -686,8 +696,14 @@ export class ChatBridge implements vscode.Disposable {
           await this.pushStats();
           return;
         case 'setThinkingLevel':
-          await runtime?.setThinkingLevel(message.level);
+          if (runtime) {
+            await runtime.setThinkingLevel(message.level);
+            await this.rememberThinkingPick(runtime, message.level);
+          }
           await this.pushState();
+          return;
+        case 'forgetThinkingLevel':
+          await this.forgetThinkingPick(runtime ?? undefined);
           return;
         case 'compact':
           await this.runCompact();
@@ -1209,19 +1225,68 @@ export class ChatBridge implements vscode.Disposable {
   }
 
   /**
-   * Apply a `amulet.thinkingLevel` change to the live runtime. `disabled` cannot be
-   * undone mid-session (pi has no "unset" command), so it only takes effect on the
-   * next runtime start.
+   * Put the live runtime on the thinking level Amulet decided for the model it is on.
+   *
+   * One call answers for both settings, because they answer the same question and the per-model pick
+   * is the more specific one: the remembered level, else `amulet.thinkingLevel`, else nothing at all.
+   * "Nothing" and `disabled` cannot be undone mid-session — pi has no "unset" command — so a change
+   * back to them takes effect on the next model change or start, as it always did.
    */
-  private async applyThinkingLevelSetting(): Promise<void> {
-    const { thinkingLevel } = readConfig();
-    if (thinkingLevel === 'disabled' || !this.runtime?.isReady) return;
+  private async applyThinkingPreference(): Promise<void> {
+    const runtime = this.runtime;
+    if (!runtime?.isReady) return;
+    const applied = await runtime.syncThinkingLevel();
+    if (applied) await this.pushState();
+  }
+
+  /**
+   * Write the level a human just picked under the model the runtime is actually on, which is what
+   * makes the next switch to that model land on the same level.
+   *
+   * The model comes from `get_state` and never from the surface: the click means "this model, this
+   * level", and the runtime's answer is the only one still true when another surface moved the model
+   * between the click and this line. Only a click lands here — the startup default and a clamp are
+   * facts about the runtime, and writing them would put words in the human's mouth.
+   */
+  private async rememberThinkingPick(
+    runtime: PiRuntime,
+    level: ThinkingLevel,
+  ): Promise<void> {
     try {
-      await this.runtime.setThinkingLevel(thinkingLevel);
+      const modelKey = modelKeyOf((await runtime.getState()).model);
+      if (!modelKey) return;
+      await setThinkingForModel(modelKey, level);
+    } catch (err) {
+      // The level itself is already applied, so the turn is unaffected; what the human loses is the
+      // memory, and the log is where a settings write that failed gets read.
+      this.log.warn(
+        `Could not remember the thinking level: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /**
+   * Drop the level remembered for the model this runtime is on, so it is back to pi's own answer: its
+   * `modelThinkingLevels`, its `defaultThinkingLevel`, or the level the resumed session recorded. The
+   * name is the human's gesture — "un-remember this one" — and the escape hatch for an entry that
+   * outlived the model it was written for, without opening `settings.json`.
+   */
+  private async forgetThinkingPick(runtime?: PiRuntime): Promise<void> {
+    if (!runtime?.isReady) return;
+    try {
+      const state = await runtime.getState();
+      const modelKey = modelKeyOf(state.model);
+      if (!modelKey) return;
+      // Two surfaces, one map: the other may have cleared it first, which is not worth reporting.
+      if (!(await clearThinkingForModel(modelKey))) return;
+      // The setting is gone and the child stays where it is: pi has no "unset", so re-run the
+      // decision, which lands on `amulet.thinkingLevel` when one is pinned and on nothing otherwise.
+      await runtime.syncThinkingLevel(state);
+      this.log.info(`Forgot the thinking level remembered for ${modelKey}.`);
       await this.pushState();
     } catch (err) {
       this.log.warn(
-        `Could not apply thinking level: ${err instanceof Error ? err.message : String(err)}`,
+        `Could not forget the thinking level: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }

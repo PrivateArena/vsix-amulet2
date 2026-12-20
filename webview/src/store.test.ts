@@ -75,6 +75,7 @@ describe('reducer — host state messages', () => {
             notifyClickToFocus: true,
             privacyMode: false,
             privacyRules: [],
+            thinkingByModel: {},
           },
         }),
       ).expandThinking,

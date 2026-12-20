@@ -2,7 +2,7 @@
   "name": "amulet",
   "displayName": "Amulet — Pi Agent for VS Code",
   "description": "AI coding agent for VS Code, powered by the pi runtime.",
-  "version": "1.0.79",
+  "version": "1.0.80",
   "publisher": "gunir",
   "private": true,
   "icon": "media/icon.png",
@@ -218,7 +218,25 @@
           ],
           "default": "disabled",
           "order": 3,
-          "markdownDescription": "Thinking level the extension applies to the runtime. Leave on `disabled` to send nothing: the level then comes from pi's own settings, the resumed session, and the model default, and you can still pick one per session in the chat box. Any other value is sent as `set_thinking_level` at every runtime start (and live when you change it), overriding those defaults; pi clamps it to what the selected model supports. Switching back to `disabled` takes effect on the next runtime start."
+          "markdownDescription": "Thinking level the extension applies to the runtime. Leave on `disabled` to send nothing: the level then comes from pi's own settings, the resumed session, and the model default, and you can still pick one per session in the chat box. Any other value is sent as `set_thinking_level` at every runtime start, at every model change, and live when you change it, overriding those defaults; pi clamps it to what the selected model supports. A level remembered in `amulet.thinkingByModel` wins over this one for the models it names. Switching back to `disabled` takes effect on the next model change or runtime start, because pi has no command that un-applies a level."
+        },
+        "amulet.thinkingByModel": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "off",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          },
+          "default": {},
+          "order": 27,
+          "markdownDescription": "The thinking level to put each model on, keyed by `provider/modelId` - the same spelling pi uses (`local/qwen3.8-flash-next`). **Written for you:** picking a level in the chat box adds the model you picked it on, and the next time that model is loaded - after a model switch, a new chat, a session switch, a restart or a window reload - Amulet sends the level again instead of letting it fall back to pi's `defaultThinkingLevel`. A remembered level also wins over this setting's global `amulet.thinkingLevel`, and over the level a resumed session recorded, so one model behaves the same way in every conversation. A level the model does not offer is clamped by pi to the nearest one it does. Edit or delete a key here to hand that model back to pi; the **Thinking level** menu also offers **Forget thinking level**. Nothing here restarts pi, and entries are per model rather than per project."
         },
         "amulet.autoCompact": {
           "type": "boolean",

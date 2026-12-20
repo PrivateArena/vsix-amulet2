@@ -28,6 +28,7 @@ const config = (privacyMode: boolean) => ({
   notifyClickToFocus: true,
   privacyMode,
   privacyRules: [{ search: SECRET, replace: SHOWN }],
+  thinkingByModel: {},
 });
 
 /** React complaints that are not this feature's business (SSR and layout effects). */

@@ -1,6 +1,7 @@
 import { resolve as resolvePath } from 'node:path';
 import { RpcClient } from '../rpc/rpc-client';
 import { parseCommandInvocation } from '../../shared/command-invocation';
+import { chooseThinkingLevel } from '../../shared/thinking-memory';
 import {
   buildSpawnEnv,
   buildStartupArgs,
@@ -231,6 +232,7 @@ export class PiRuntime {
       const state = await client.getState();
       this.rememberSession(state);
       await this.applySettings(client, config);
+      await this.syncThinkingLevel(state);
       this.restartAttempts = 0;
       // The loaded file is the resume target now; drop the request so a later crash-recovery
       // restart doesn't re-resume a session file this child has already moved past.
@@ -267,6 +269,9 @@ export class PiRuntime {
   /**
    * Push the settings that are wire state rather than spawn arguments.
    *
+   * The thinking level is not one of them any more: it belongs to the model, so it is decided with
+   * the model by {@link syncThinkingLevel} rather than here.
+   *
    * `amulet.defaultModel` is deliberately absent: it is the model a *new* session starts on and is
    * applied as a spawn argument (see `buildStartupArgs`). A resumed session keeps the model its own
    * file records — re-pinning it here would change the model mid-conversation, which makes pi drop
@@ -277,17 +282,59 @@ export class PiRuntime {
     config: PiConfig,
   ): Promise<void> {
     try {
-      // `disabled` deliberately sends nothing: the pi settings, the resumed session
-      // and the model's own default then decide the thinking level.
-      if (config.thinkingLevel !== 'disabled') {
-        await client.setThinkingLevel(config.thinkingLevel);
-      }
       await client.setAutoCompaction(config.autoCompact);
       await client.setAutoRetry(config.autoRetry);
     } catch (err) {
       this.log.warn(
         `Failed to apply some settings: ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  }
+
+  /**
+   * Move this child onto the thinking level Amulet decided for the model it is on, and return the
+   * level when something had to be sent.
+   *
+   * pi **reads** a per-model level (`modelThinkingLevels`) and never writes one from RPC, so a level
+   * a human picks in the chat box answers exactly one model switch: the next `set_model` re-resolves
+   * the level from `defaultThinkingLevel` and the pick is gone. Amulet keeps the map in
+   * `amulet.thinkingByModel` and re-asserts the answer here, at every point the model or the session
+   * can have moved underneath it: a start (which is also a restart, a resume and crash recovery),
+   * `set_model`, `cycle_model`, `new_session`, `switch_session`. Those are the moments the change is
+   * free: a model switch already drops the replayed thinking blocks and so already costs the prefill,
+   * and nothing has been sent to the provider since.
+   *
+   * Three rules keep it quiet. Nothing is sent when the child already reports that level. A level the
+   * model does not map is still sent rather than re-mapped here — pi owns the clamp, and a client that
+   * guessed a neighbour would disagree with pi's own TUI about what the model runs on. And this is
+   * called only from actions a human took, never from a runtime event, so a level that can never be
+   * honoured costs one refused send instead of a loop.
+   */
+  async syncThinkingLevel(state?: SessionState): Promise<ThinkingLevel | null> {
+    const client = this.client;
+    if (!client?.running) return null;
+    try {
+      const config = this.getConfig();
+      const current = state ?? (await client.getState());
+      const choice = chooseThinkingLevel({
+        memory: config.thinkingByModel,
+        model: current.model,
+        setting: config.thinkingLevel,
+        current: current.thinkingLevel,
+      });
+      if (choice.action === 'skip') return null;
+      await client.setThinkingLevel(choice.level);
+      this.log.info(
+        choice.source === 'model'
+          ? `Thinking level: ${choice.level} (remembered for ${choice.modelKey})`
+          : `Thinking level: ${choice.level} (amulet.thinkingLevel)`,
+      );
+      return choice.level;
+    } catch (err) {
+      this.log.warn(
+        `Could not apply thinking level: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
     }
   }
 
@@ -387,11 +434,19 @@ export class PiRuntime {
   getAvailableModels(): Promise<ModelInfo[]> {
     return this.requireClient().getAvailableModels();
   }
-  setModel(provider: string, modelId: string): Promise<ModelInfo> {
-    return this.requireClient().setModel(provider, modelId);
+  async setModel(provider: string, modelId: string): Promise<ModelInfo> {
+    const client = this.requireClient();
+    const model = await client.setModel(provider, modelId);
+    // pi resolves the level of a switched-to model from its own settings, so the remembered one has
+    // to be re-asserted here — this is the moment the old behaviour lost the human's pick.
+    await this.syncThinkingLevel();
+    return model;
   }
-  cycleModel(): Promise<ModelInfo | null> {
-    return this.requireClient().cycleModel();
+  async cycleModel(): Promise<ModelInfo | null> {
+    const client = this.requireClient();
+    const model = await client.cycleModel();
+    await this.syncThinkingLevel();
+    return model;
   }
   setThinkingLevel(level: ThinkingLevel): Promise<unknown> {
     return this.requireClient().setThinkingLevel(level);
@@ -417,6 +472,9 @@ export class PiRuntime {
     this.loadedSessionPath = undefined;
     await client.newSession();
     await this.rememberCurrentSession(client);
+    // A fresh session re-resolves its level from pi's settings, so the model's remembered level has
+    // to be asked for again — "New chat" must not silently move the same model back to the default.
+    await this.syncThinkingLevel();
   }
   setSessionName(name: string): Promise<unknown> {
     return this.requireClient().setSessionName(name);
@@ -439,7 +497,10 @@ export class PiRuntime {
     if (client?.running) {
       try {
         const result = await client.switchSession(sessionPath);
-        if (!result.cancelled) await this.rememberCurrentSession(client);
+        if (!result.cancelled) {
+          await this.rememberCurrentSession(client);
+          await this.syncThinkingLevel();
+        }
         this.log.info(
           `Switched session in-process${result.cancelled ? ' (cancelled by an extension)' : ''}: ${sessionPath}`,
         );
@@ -448,6 +509,7 @@ export class PiRuntime {
         // A slow switch can still have landed; only respawn when it did not.
         if (await this.landedOn(client, sessionPath)) {
           await this.rememberCurrentSession(client);
+          await this.syncThinkingLevel();
           return { cancelled: false };
         }
         this.log.warn(

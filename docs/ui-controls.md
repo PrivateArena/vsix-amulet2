@@ -54,22 +54,23 @@ Sticky approval alerts · Click to focus · Auto compact · Export chat · Chang
 
 ## Composer (input bar)
 
-| Name                      | `id`                   | File                                                  |
-| ------------------------- | ---------------------- | ----------------------------------------------------- |
-| Message field             | `composer-input`       | `input-bar/input-bar/composer.tsx`                    |
-| Attach files              | `attach-files`         | `input-bar/input-bar/composer.tsx`                    |
-| Stop / Send               | `stop`, `send`         | `input-bar/input-bar/composer.tsx`                    |
-| Context usage meter       | `context-usage`        | `input-bar/ctx-meter/context-stats.tsx`               |
-| └ Compact conversation    | `compact-conversation` | same                                                  |
-| Compaction history        | `compaction-history`   | `input-bar/compaction-history/compaction-history.tsx` |
-| Extension commands        | `extension-commands`   | `input-bar/extension-commands/extension-commands.tsx` |
-| Model picker              | `model-picker`         | `input-bar/model-picker/model-dropdown.tsx`           |
-| └ its right-click menu    | `model-picker-menu`    | same                                                  |
-| Log in (no models yet)    | `provider-login`       | `input-bar/model-picker/model-dropdown.tsx`           |
-| Thinking level            | `thinking-level`       | `input-bar/reasoning-select/thinking-dropdown.tsx`    |
-| Enhance prompt            | `enhance-prompt`       | `input-bar/enhance-select/enhance-select.tsx`         |
-| Slash-command palette     | `slash-command-menu`   | `input-bar/cmd-menu/slash-command-menu.tsx`           |
-| `@` project-files palette | `file-menu`            | `input-bar/file-menu/file-menu.tsx`                   |
+| Name                      | `id`                         | File                                                  |
+| ------------------------- | ---------------------------- | ----------------------------------------------------- |
+| Message field             | `composer-input`             | `input-bar/input-bar/composer.tsx`                    |
+| Attach files              | `attach-files`               | `input-bar/input-bar/composer.tsx`                    |
+| Stop / Send               | `stop`, `send`               | `input-bar/input-bar/composer.tsx`                    |
+| Context usage meter       | `context-usage`              | `input-bar/ctx-meter/context-stats.tsx`               |
+| └ Compact conversation    | `compact-conversation`       | same                                                  |
+| Compaction history        | `compaction-history`         | `input-bar/compaction-history/compaction-history.tsx` |
+| Extension commands        | `extension-commands`         | `input-bar/extension-commands/extension-commands.tsx` |
+| Model picker              | `model-picker`               | `input-bar/model-picker/model-dropdown.tsx`           |
+| └ its right-click menu    | `model-picker-menu`          | same                                                  |
+| Log in (no models yet)    | `provider-login`             | `input-bar/model-picker/model-dropdown.tsx`           |
+| Thinking level            | `thinking-level`             | `input-bar/reasoning-select/thinking-dropdown.tsx`    |
+| └ Forget thinking level   | `thinking-level-menu-forget` | same                                                  |
+| Enhance prompt            | `enhance-prompt`             | `input-bar/enhance-select/enhance-select.tsx`         |
+| Slash-command palette     | `slash-command-menu`         | `input-bar/cmd-menu/slash-command-menu.tsx`           |
+| `@` project-files palette | `file-menu`                  | `input-bar/file-menu/file-menu.tsx`                   |
 
 ## Transcript
 

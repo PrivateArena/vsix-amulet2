@@ -18,6 +18,7 @@ const config = (over: Partial<WebviewConfig> = {}): WebviewConfig => ({
     { search: '/media/jang/home', replace: '/media/user/home' },
     { label: 'tokens', pattern: 'sk-[0-9a-f]{8}', replace: 'sk-REDACTED' },
   ],
+  thinkingByModel: {},
   ...over,
 });
 

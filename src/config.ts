@@ -6,7 +6,17 @@ import {
   describePrivacyIssue,
   type PrivacyRule,
 } from '../shared/privacy';
-import type { ThinkingLevelSetting, WebviewConfig } from '../shared/protocol';
+import type {
+  ThinkingLevel,
+  ThinkingLevelSetting,
+  ThinkingMemory,
+  WebviewConfig,
+} from '../shared/protocol';
+import {
+  parseThinkingMemory,
+  withThinkingLevel,
+  withoutThinkingLevel,
+} from '../shared/thinking-memory';
 
 export interface PiConfig {
   binaryPath: string;
@@ -32,6 +42,12 @@ export interface PiConfig {
   privacyMode: boolean;
   /** Webview-only: the censoring rules, applied after the built-ins. */
   privacyRules: PrivacyRule[];
+  /**
+   * The thinking level remembered for one model, keyed by `provider/modelId`
+   * (`amulet.thinkingByModel`, menu: the **Thinking level** picker). Read at the moment a level is
+   * chosen, so it is never a restart key: nothing about the spawn changes.
+   */
+  thinkingByModel: ThinkingMemory;
   /**
    * Load the context-surgery bridge into the child (`pi -e`), which is what makes Omit / Edit context
    * content / Revert possible at all. Spawn-time, so it is a restart key.
@@ -83,6 +99,9 @@ export function readConfig(): PiConfig {
     preserveLineBreaks: get<boolean>('preserveLineBreaks', true),
     privacyMode: get<boolean>('privacyMode', false),
     privacyRules: get<PrivacyRule[]>('privacyRules', []),
+    // Junk entries (a misspelt level, a hand-typed empty key) are dropped here rather than reaching
+    // the child: a typo in a hand-edited map must not decide what the model runs on.
+    thinkingByModel: parseThinkingMemory(get<unknown>('thinkingByModel', {})),
     contextEditing: get<boolean>('contextEditing', true),
     extraArgs: get<string[]>('extraArgs', []),
   };
@@ -256,6 +275,7 @@ export function webviewConfig(): WebviewConfig {
     privacyMode,
     privacyRules,
     preserveLineBreaks,
+    thinkingByModel,
   } = readConfig();
   const { rules, issues } = privacyPayload(privacyRules);
   return {
@@ -271,6 +291,7 @@ export function webviewConfig(): WebviewConfig {
     notifyClickToFocus: notifySettings().clickToFocus,
     privacyRules: rules,
     privacyRuleIssues: issues,
+    thinkingByModel,
   };
 }
 
@@ -306,6 +327,73 @@ export const NOTIFY_CLICK_TO_FOCUS_KEY = `${SECTION}.notifyClickToFocus`;
 
 /** Config key for the startup thinking level (`disabled` = leave the runtime alone). */
 export const THINKING_LEVEL_KEY = `${SECTION}.thinkingLevel`;
+
+/**
+ * Config key behind the per-model thinking memory. Not a restart key: the map is read at the moment a
+ * level has to be chosen, and pi is told over RPC — the spawn argv never mentions it.
+ */
+export const THINKING_BY_MODEL_KEY = `${SECTION}.thinkingByModel`;
+
+/** The property name under {@link SECTION}, for the three calls that write the map. */
+const THINKING_BY_MODEL_PROP = 'thinkingByModel';
+
+/**
+ * The map as one scope can write it.
+ *
+ * Read from the target the write goes to, never from the merged setting: VS Code replaces an object
+ * value rather than merging it across scopes, so merging a workspace map into the user setting would
+ * copy entries the human never put there.
+ */
+function globalThinkingMemory(): ThinkingMemory {
+  const raw = vscode.workspace
+    .getConfiguration(SECTION)
+    .inspect(THINKING_BY_MODEL_PROP)?.globalValue;
+  return parseThinkingMemory(raw);
+}
+
+/**
+ * Remember {@link level} as the level {@link modelKey} runs on, which is the whole point of
+ * `amulet.thinkingByModel`: the pick survives a model switch, a session switch and a window reload,
+ * where pi's own runtime reads its per-model map and never writes one from RPC.
+ *
+ * @returns false when the map already said this, so a repeated pick never rewrites settings.json.
+ */
+export async function setThinkingForModel(
+  modelKey: string,
+  level: ThinkingLevel,
+): Promise<boolean> {
+  const memory = globalThinkingMemory();
+  if (memory[modelKey] === level) return false;
+  await vscode.workspace
+    .getConfiguration(SECTION)
+    .update(
+      THINKING_BY_MODEL_PROP,
+      withThinkingLevel(memory, modelKey, level),
+      vscode.ConfigurationTarget.Global,
+    );
+  return true;
+}
+
+/**
+ * Drop what is remembered for {@link modelKey}, so that model goes back to whatever pi decides —
+ * its own per-model map, its default level, or the level the resumed session recorded.
+ *
+ * @returns false when nothing was remembered, so a click that changes nothing writes nothing.
+ */
+export async function clearThinkingForModel(
+  modelKey: string,
+): Promise<boolean> {
+  const memory = globalThinkingMemory();
+  if (!(modelKey in memory)) return false;
+  await vscode.workspace
+    .getConfiguration(SECTION)
+    .update(
+      THINKING_BY_MODEL_PROP,
+      withoutThinkingLevel(memory, modelKey),
+      vscode.ConfigurationTarget.Global,
+    );
+  return true;
+}
 
 /** Persist {@link PiConfig.expandThinking} so the preference survives reloads. */
 export async function setExpandThinking(enabled: boolean): Promise<void> {

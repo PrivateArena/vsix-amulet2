@@ -92,6 +92,11 @@ export const actions = {
   requestModels: () => postMessage({ type: 'requestModels' }),
   setThinkingLevel: (level: ThinkingLevel) =>
     postMessage({ type: 'setThinkingLevel', level }),
+  /**
+   * Drop the level `amulet.thinkingByModel` remembers for the model this chat is on, so the next
+   * switch to it lands on pi's own answer again. The host names the model from the runtime.
+   */
+  forgetThinkingLevel: () => postMessage({ type: 'forgetThinkingLevel' }),
   requestThinkingLevels: () => postMessage({ type: 'requestThinkingLevels' }),
   setAutoCompaction: (enabled: boolean) =>
     postMessage({ type: 'setAutoCompaction', enabled }),

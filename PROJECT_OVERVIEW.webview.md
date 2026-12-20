@@ -26,6 +26,7 @@ webview/src/stores/             zustand: composer-store, confirm-store, provider
                                 context-surgery-store (in-flight op, live undo-revert offer), tool-stop-store
                                 ("Stopping…" per call id + the bridge's refusal), enhance-store (the one
                                 Prompt-Enhancer run this surface owns: activity rows, answer, stop-on-close),
+                                thinking-memory-store (the levels picked per model, for the picker's hint),
                                 line-breaks-store +
                                 privacy-store + notify-store + reduced-motion-store (the rendering switches the
                                 host echoes back on `config`)
@@ -35,7 +36,9 @@ webview/src/components/entry-view/    agent-timeline.tsx (blocks -> rows), messa
 webview/src/components/exec-view/     tool-call-view.tsx, tool-display.ts, stream-tail.ts, card-menu.ts, subagent-calls/,
                                       write-stream/, command-stream/, tool-images/, stream-window/, running-badge/
 webview/src/components/input-bar/     input-bar/composer.tsx, model-picker/, ctx-meter/,
-                                      compaction-history/, cmd-menu/, file-menu/, reasoning-select/,
+                                      compaction-history/, cmd-menu/, file-menu/,
+                                      reasoning-select/ (the thinking level, its remembered-for-this-model hint,
+                                      and the control that forgets it),
                                       enhance-select/
 webview/src/components/topbar/        topbar/, topbar-left/, topbar-right/, settings-menu/
 webview/src/components/ui/            permission-prompt/, auth-dialog/, session-info-dialog/,
@@ -292,6 +295,7 @@ The **Prompt Enhancer** (composer trigger `#enhance-prompt`, dialog `ui/enhance-
 | Change composer behaviour (slash cmds, attachments, steering)        | `components/input-bar/input-bar/composer.tsx`, `cmd-menu/slash-command-menu.tsx`, `stores/composer-store.ts`, `hooks/use-slash-commands.ts`, `utils/prompt-insert.ts`, `utils/slash-command.ts`                                                                                                                                                                                                  |
 | Stop a keystroke from reaching the run (Esc / Tab ownership)         | `hooks/use-escape-key.ts` (who claims Escape), `hooks/use-focus-trap.ts` (where Tab may go), `utils/composer-escape.ts` (draft vs run), `app-shell.tsx`, `input-bar/input-bar/composer.tsx`; Domain Rules → Escape and Tab (this file)                                                                                                                                                           |
 | Insert a prompt template or skill (arguments, preview)               | `utils/prompt-insert.ts`, `stores/prompt-dialog-store.ts`, `components/ui/prompt-dialog/`, `shared/prompt-template.ts` (pi parity!), host `src/prompts/prompt-resource.ts` + `chat-bridge.pushPromptResource`                                                                                                                                                                                    |
+| Change the thinking-level picker (memory hint, Forget)               | `components/input-bar/reasoning-select/thinking-dropdown.tsx`, `stores/thinking-memory-store.ts`, `apis/actions.ts`; the host owns the map and the send — PROJECT_OVERVIEW.md, Domain Rules — A thinking level is remembered per model                                                                                                                                                           |
 | Change the Prompt Enhancer (levels, activity dialog, draft rewrite)  | `stores/enhance-store.ts`, `components/input-bar/enhance-select/`, `components/ui/enhance-dialog/`; host side `src/enhance/` + `chat-bridge.enhanceDraft` (PROJECT_OVERVIEW.md, Domain Rules — The Prompt Enhancer)                                                                                                                                                                              |
 | Change `@` file-path completion                                      | `components/input-bar/file-menu/file-menu.tsx`, `hooks/use-file-mentions.ts`, `utils/at-mention.ts`, `stores/project-files-store.ts`; host side `src/webview/project-files.ts`, `chat-bridge.pushProjectFiles`                                                                                                                                                                                   |
 | Change the context meter                                             | `components/input-bar/ctx-meter/context-usage.ts`, `context-stats.tsx`, host `pushStats`; a child's own figure is `subagentContextText` in the subagent footer, off `details.contextUsage`                                                                                                                                                                                                       |
