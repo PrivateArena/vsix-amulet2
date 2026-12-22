@@ -19,6 +19,10 @@ import type { ThinkingLevel } from '../../../../../shared/protocol';
 import { modelKeyOf } from '../../../../../shared/thinking-memory';
 import { Button } from '../../ui/button';
 import { Menu, MenuItem } from '../../ui/menu-item';
+import { Tooltip } from '../../ui/tooltip';
+import { hasThinkingConfiguration } from './thinking-config';
+import { ThinkingHoverCard } from './thinking-hover-card';
+import './thinking-dropdown.scss';
 
 /**
  * Pi's canonical order, with anything the harness invents appended as-is. pi
@@ -89,7 +93,12 @@ export function thinkingMenuItems(args: {
 }
 
 export function ReasoningSelect() {
-  const { thinkingLevel: value, thinkingLevels, session } = useChatState();
+  const {
+    thinkingLevel: value,
+    thinkingLevels,
+    session,
+    models,
+  } = useChatState();
   // Nothing has reached the webview from the runtime yet: we cannot claim the
   // level is disabled, only that we do not know it.
   const known = session != null || value != null;
@@ -98,6 +107,16 @@ export function ReasoningSelect() {
   // holds for it. It is shown because a level that arrived on its own reads as a glitch unless
   // something names where it came from — and the same name is what **Forget thinking level** undoes.
   const modelKey = modelKeyOf(session?.model);
+  const currentModel =
+    (models ?? []).find(
+      (model) =>
+        model.provider === session?.model?.provider &&
+        model.id === session?.model?.id,
+    ) ??
+    session?.model ??
+    null;
+  const showConfig =
+    known && currentModel != null && hasThinkingConfiguration(currentModel);
   const remembered = useRememberedThinking(session?.model);
   const shownBecauseRemembered = remembered != null && remembered === value;
 
@@ -125,30 +144,49 @@ export function ReasoningSelect() {
       label={`Thinking: ${currentLabel}`}
       side="top-left"
       align="start"
-      trigger={({ ref, triggerProps, open }) => (
-        <Button
-          ref={ref}
-          variant="trigger"
-          id="thinking-level"
-          aria-label={currentLabel}
-          aria-haspopup="menu"
-          startIcon={() =>
-            known && value == null ? <LuCircleSlash /> : <LuBrain />
-          }
-          endIcon={!open ? LuChevronUp : LuChevronDown}
-          title={
-            !known
-              ? 'Waiting for the pi runtime…'
-              : value == null
-                ? 'No thinking level applied — using the pi and model defaults'
-                : shownBecauseRemembered
-                  ? `Thinking level: ${currentLabel} — remembered for ${modelKey}`
-                  : `Thinking level: ${currentLabel}`
-          }
-          {...triggerProps}>
-          {currentLabel}
-        </Button>
-      )}
+      trigger={({ ref, triggerProps, open }) => {
+        const triggerTitle = !known
+          ? 'Waiting for the pi runtime…'
+          : value == null
+            ? 'No thinking level applied — using the pi and model defaults'
+            : shownBecauseRemembered
+              ? `Thinking level: ${currentLabel} — remembered for ${modelKey}`
+              : `Thinking level: ${currentLabel}`;
+        const button = (
+          <Button
+            ref={ref}
+            variant="trigger"
+            id="thinking-level"
+            aria-label={showConfig ? triggerTitle : currentLabel}
+            aria-haspopup="menu"
+            startIcon={() =>
+              known && value == null ? <LuCircleSlash /> : <LuBrain />
+            }
+            endIcon={!open ? LuChevronUp : LuChevronDown}
+            title={showConfig ? undefined : triggerTitle}
+            {...triggerProps}>
+            {currentLabel}
+          </Button>
+        );
+        return (
+          <Tooltip
+            side="top"
+            align="start"
+            gap={8}
+            disabled={!showConfig || open}
+            content={
+              showConfig && currentModel ? (
+                <ThinkingHoverCard
+                  model={currentModel}
+                  value={value}
+                  rememberedFor={shownBecauseRemembered ? modelKey : null}
+                />
+              ) : null
+            }>
+            {button}
+          </Tooltip>
+        );
+      }}
     />
   );
 }

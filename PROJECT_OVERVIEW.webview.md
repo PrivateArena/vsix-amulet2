@@ -39,7 +39,7 @@ webview/src/components/exec-view/     tool-call-view.tsx, tool-display.ts, strea
 webview/src/components/input-bar/     input-bar/composer.tsx, model-picker/, ctx-meter/,
                                       compaction-history/, cmd-menu/, file-menu/,
                                       reasoning-select/ (the thinking level, its remembered-for-this-model hint,
-                                      and the control that forgets it),
+                                      sampling/configuration hover card, and the control that forgets it),
                                       enhance-select/
 webview/src/components/topbar/        topbar/, topbar-left/, topbar-right/, settings-menu/
 webview/src/components/ui/            permission-prompt/, auth-dialog/, session-info-dialog/,
@@ -188,6 +188,15 @@ webview/src/{hooks,utils,constants,libs}/ + assets/css/  (--amulet-* tokens, per
 
 Webview-side invariants, one block per subsystem. Each rule exists because breaking it broke something real; the evidence behind them lives in git history. Keep a block in sync with the code it governs, in the same commit. Host-side rules (context surgery, stops, MCP, packages, notify, pacing, rates) are in PROJECT_OVERVIEW.md.
 
+### The thinking-level hover explains the model's sampling configuration
+
+The trigger reads the current model from `get_available_models`, with `get_state.model` as a fallback. Pi already forwards `samplingParams`, `samplingParamsByThinkingLevel`, `thinkingLevelMap`, `contextWindow`, and `maxTokens`; the webview does not read `models.json` and needs no new host message.
+
+- `thinking-config.ts` mirrors pi's supported-level clamp and merges the model default with the effective level's overrides. The card marks the effective preset current, shows the default separately, and labels a clamp when one is needed.
+- The card also shows context and output limits, API and reasoning facts, and non-identity provider reasoning mappings. Comment keys such as `==NOTE` are not sampling values and are omitted.
+- If pi does not report configuration metadata, the original native title remains. The rich card is disabled while the menu is open so the two flyouts never compete.
+- Verification: `thinking-config.test.ts`, `thinking-dropdown.test.tsx`, and an F5 hover over **Thinking** with a model that has sampling presets.
+
 ### What a subagent card is allowed to know
 
 A subagent is not a process and not a session of this runtime: `pi-subagent/child.ts` builds an in-process `AgentSession` whose token deltas never reach the RPC pipe. So the **only** thing Amulet can render about a child is what the parent's tool call carries — `tool_execution_update.partialResult.details` while it runs and `tool_execution_end.result.details` (and, after a reload, the settled `toolResult` row's `details`) once it does not.
@@ -299,7 +308,7 @@ The **Prompt Enhancer** (composer trigger `#enhance-prompt`, dialog `ui/enhance-
 | Change composer behaviour (slash cmds, attachments, steering)        | `components/input-bar/input-bar/composer.tsx`, `cmd-menu/slash-command-menu.tsx`, `stores/composer-store.ts`, `hooks/use-slash-commands.ts`, `utils/prompt-insert.ts`, `utils/slash-command.ts`                                                                                                                                                                                                  |
 | Stop a keystroke from reaching the run (Esc / Tab ownership)         | `hooks/use-escape-key.ts` (who claims Escape), `hooks/use-focus-trap.ts` (where Tab may go), `utils/composer-escape.ts` (draft vs run), `app-shell.tsx`, `input-bar/input-bar/composer.tsx`; Domain Rules → Escape and Tab (this file)                                                                                                                                                           |
 | Insert a prompt template or skill (arguments, preview)               | `utils/prompt-insert.ts`, `stores/prompt-dialog-store.ts`, `components/ui/prompt-dialog/`, `shared/prompt-template.ts` (pi parity!), host `src/prompts/prompt-resource.ts` + `chat-bridge.pushPromptResource`                                                                                                                                                                                    |
-| Change the thinking-level picker (memory hint, Forget)               | `components/input-bar/reasoning-select/thinking-dropdown.tsx`, `stores/thinking-memory-store.ts`, `apis/actions.ts`; the host owns the map and the send — PROJECT_OVERVIEW.md, Domain Rules — A thinking level is remembered per model                                                                                                                                                           |
+| Change the thinking-level picker (memory hint, Forget, sampling hover) | `components/input-bar/reasoning-select/thinking-dropdown.tsx`, `thinking-config.ts`, `thinking-hover-card.tsx`, `stores/thinking-memory-store.ts`, `apis/actions.ts`; the host owns the map and the send — PROJECT_OVERVIEW.md, Domain Rules — A thinking level is remembered per model                                                                                                                                                           |
 | Change the Prompt Enhancer (levels, activity dialog, draft rewrite)  | `stores/enhance-store.ts`, `components/input-bar/enhance-select/`, `components/ui/enhance-dialog/`; host side `src/enhance/` + `chat-bridge.enhanceDraft` (PROJECT_OVERVIEW.md, Domain Rules — The Prompt Enhancer)                                                                                                                                                                              |
 | Change `@` file-path completion                                      | `components/input-bar/file-menu/file-menu.tsx`, `hooks/use-file-mentions.ts`, `utils/at-mention.ts`, `stores/project-files-store.ts`; host side `src/webview/project-files.ts`, `chat-bridge.pushProjectFiles`                                                                                                                                                                                   |
 | Change the context meter                                             | `components/input-bar/ctx-meter/context-usage.ts`, `context-stats.tsx`, host `pushStats`; a child's own figure is `subagentContextText` in the subagent footer, off `details.contextUsage`                                                                                                                                                                                                       |

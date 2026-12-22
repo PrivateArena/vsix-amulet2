@@ -317,6 +317,14 @@ export interface ModelInfo {
   reasoning?: boolean;
   /** Context window size in tokens. */
   contextWindow?: number;
+  /** Maximum output tokens reported by the model. */
+  maxTokens?: number;
+  /** Default sampling parameters forwarded by pi from the model configuration. */
+  samplingParams?: Record<string, unknown>;
+  /** Sampling overrides keyed by pi thinking level. */
+  samplingParamsByThinkingLevel?: Record<string, unknown>;
+  /** Provider-specific reasoning effort keyed by pi thinking level. */
+  thinkingLevelMap?: Record<string, unknown>;
   [k: string]: unknown;
 }
 

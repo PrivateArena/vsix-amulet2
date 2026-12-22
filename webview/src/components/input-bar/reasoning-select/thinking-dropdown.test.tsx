@@ -29,6 +29,7 @@ import { applyThinkingMemoryConfig } from '../../../stores/thinking-memory-store
 // first and takes hold of the VS Code API before anything can answer for it.
 const { ReasoningSelect, thinkingMenuItems } =
   await import('./thinking-dropdown');
+const { ThinkingHoverCard } = await import('./thinking-hover-card');
 
 /** Labels of the rendered rows, top of the menu first. */
 function labels(
@@ -74,10 +75,16 @@ describe('the thinking-level trigger', () => {
    * `Menu` wraps its trigger in a `Flyout`, which has a layout effect; SSR says so itself and that is
    * the only complaint this swallows. Anything else React prints is a real failure, so it goes back out.
    */
-  function titleOf(thinkingByModel: ThinkingMemory, value: ThinkingLevel) {
-    chat.session = { model };
+  function htmlOf(
+    thinkingByModel: ThinkingMemory,
+    value: ThinkingLevel,
+    models: unknown[] = [],
+    sessionModel = model,
+  ) {
+    chat.session = { model: sessionModel };
     chat.thinkingLevel = value;
     chat.thinkingLevels = ['off', 'low', 'high', 'xhigh'];
+    chat.models = models;
     // The host echo is what puts the map in front of the picker, so that is what a test drives.
     applyThinkingMemoryConfig({ thinkingByModel } as WebviewConfig);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -96,7 +103,11 @@ describe('the thinking-level trigger', () => {
         )
         .forEach((message) => console.error(message));
     }
-    return html.match(/title="([^"]*)"/)?.[1] ?? '';
+    return html;
+  }
+
+  function titleOf(thinkingByModel: ThinkingMemory, value: ThinkingLevel) {
+    return htmlOf(thinkingByModel, value).match(/title="([^"]*)"/)?.[1] ?? '';
   }
 
   it('names the model a remembered level belongs to', () => {
@@ -116,5 +127,54 @@ describe('the thinking-level trigger', () => {
     expect(titleOf({ 'local/mistral-5-nano': 'xhigh' }, 'high')).toBe(
       'Thinking level: High',
     );
+  });
+
+  it('uses model metadata from either the model list or the session state', () => {
+    const fullModel = {
+      ...model,
+      name: 'Mistral 5 Nano',
+      reasoning: true,
+      samplingParams: { temperature: 0.6 },
+    };
+    const fromSession = htmlOf({}, 'high', [], fullModel);
+    const fromList = htmlOf({}, 'high', [fullModel]);
+    expect(fromSession).not.toContain('title=');
+    expect(fromList).not.toContain('title=');
+    expect(fromSession).toContain('aria-label="Thinking level: High"');
+  });
+});
+
+describe('the thinking-level hover card', () => {
+  it('renders model limits, sampling values, and the remembered model', () => {
+    const html = renderToStaticMarkup(
+      <ThinkingHoverCard
+        model={{
+          provider: 'local',
+          id: 'mistral-5-nano',
+          name: 'Mistral 5 Nano',
+          contextWindow: 1_048_576,
+          maxTokens: 128_000,
+          api: 'openai-completions',
+          reasoning: true,
+          samplingParams: { temperature: 1, top_p: 1, min_p: 0.005 },
+          samplingParamsByThinkingLevel: {
+            high: { temperature: 0.6, top_p: 1, min_p: 0.005 },
+          },
+          thinkingLevelMap: { medium: 'high', xhigh: 'max' },
+        }}
+        value="high"
+        rememberedFor="local/mistral-5-nano"
+      />,
+    );
+    expect(html).toContain('1,048,576');
+    expect(html).toContain('128,000 tokens');
+    expect(html).toContain('temperature');
+    expect(html).toContain('0.6');
+    expect(html).toContain('top_p');
+    expect(html).toContain('thinking-hover-preset is-current');
+    expect(html).not.toContain('thinking-hover-current');
+    expect(html).not.toContain('>Current<');
+    expect(html).toContain('Provider reasoning map');
+    expect(html).toContain('Remembered for local/mistral-5-nano');
   });
 });
