@@ -7,7 +7,7 @@ import type {
   RevertResult,
   SessionState,
 } from '../../shared/protocol';
-import { asToolCall } from '../../shared/blocks';
+import { asToolCall, trimWirePayloads } from '../../shared/blocks';
 import { parseStreamingToolArgs } from '../../shared/tool-args';
 import {
   resolveSubagentCard,
@@ -1530,6 +1530,29 @@ describe('reducer — nested (subagent) tool calls', () => {
       }),
     );
     expect(untouched.tools).toBe(s.tools);
+  });
+
+  it('records the same flag from the trimmed settled pair the host forwards', () => {
+    // The host strips the settled tool-result pair to what this reducer reads
+    // (`trimWirePayloads` in `shared/blocks.ts`); the harvest must not notice.
+    let s = reducer(initialState, event(start));
+    s = reducer(s, event(nestedStart(1, 'ls')));
+    const settled = {
+      type: 'message_start',
+      message: {
+        role: 'toolResult',
+        toolCallId: PARENT,
+        toolName: 'subagent',
+        content: [{ type: 'text', text: 'Two files.' }],
+        details: { report: 'Two files.' },
+        nestedCalls: {
+          calls: [{ id: `${PARENT}/1`, name: 'bash', status: 'ok' }],
+          complete: false,
+        },
+      },
+    };
+    s = reducer(s, event(trimWirePayloads(settled as never)));
+    expect(s.tools[PARENT].nestedComplete).toBe(false);
   });
 
   it('rebuilds the nested list, details and omitted arguments from history', () => {

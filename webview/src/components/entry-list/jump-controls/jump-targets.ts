@@ -66,3 +66,46 @@ export function previousPromptTop(
 export function headScrollTop(top: number, inset = TURN_HEAD_INSET_PX): number {
   return Math.max(0, top - inset);
 }
+
+/**
+ * The per-frame anchor sync, measured lazily.
+ *
+ * A forward scan reads the box of every head above the top edge, which for a view hugging
+ * the bottom of a long session is *every turn in the transcript*, on every streamed frame —
+ * hundreds of layout reads where the two answers need only the heads near the top edge.
+ * Since tops ascend, the first head at or above the edge found from the newest end **is** the
+ * active turn, and the newest head clear above the edge — at most one more step back per
+ * head sharing the edge band — is the prompt the corner jumps to. `headTop` is called once
+ * per measured head, newest first, so the walk costs what it looks at.
+ *
+ * Answers the same pair a full forward scan would, for the same `tops` and scroll position;
+ * `jump-targets.test.ts` holds them equal.
+ */
+export function anchorScan(
+  count: number,
+  headTop: (index: number) => number,
+  scrollTop: number,
+): { activeIndex: number; previousTop: number | null } {
+  let active = -1;
+  let activeTop = 0;
+  for (let k = count - 1; k >= 0; k--) {
+    const top = headTop(k);
+    if (isAnchoredAtTheView(top, scrollTop)) {
+      active = k;
+      activeTop = top;
+      break;
+    }
+  }
+  // No head is at or above the edge — the transcript starts below the view's first line.
+  // Like the forward scan, the first turn owns the view and nothing is above it to jump to.
+  if (active < 0) return { activeIndex: 0, previousTop: null };
+  // The active head is itself usually the newest one clear above the edge; only when it
+  // sits inside the band does the walk step further back (heads inside the band are
+  // contiguous, so this ends within a line height or two).
+  let previousTop = isAboveTheView(activeTop, scrollTop) ? activeTop : null;
+  for (let k = active - 1; previousTop === null && k >= 0; k--) {
+    const top = headTop(k);
+    if (isAboveTheView(top, scrollTop)) previousTop = top;
+  }
+  return { activeIndex: active, previousTop };
+}

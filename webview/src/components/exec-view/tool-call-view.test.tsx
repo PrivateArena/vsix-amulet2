@@ -32,6 +32,7 @@ import {
   applySubagentExpandConfig,
   useSubagentExpandStore,
 } from '../../stores/subagent-expand-store';
+import { setFindReveal } from '../../stores/find-reveal-store';
 
 const { ExecBlock } = await import('./tool-call-view');
 
@@ -63,6 +64,20 @@ function card(props: Parameters<typeof ExecBlock>[0]): string {
           ),
       )
       .forEach((message) => console.error(message));
+  }
+}
+
+/**
+ * A collapsed card mounts its body only when something asks for it — the reader's click
+ * or the find bar revealing bodies for its DOM search. A server render cannot click, so
+ * assertions about the body take the find-bar path.
+ */
+function openedCard(props: Parameters<typeof ExecBlock>[0]): string {
+  setFindReveal(true);
+  try {
+    return card(props);
+  } finally {
+    setFindReveal(false);
   }
 }
 
@@ -137,11 +152,29 @@ describe('write card while the arguments stream', () => {
       durationMs: 4,
       resultText: 'Successfully wrote to a.md',
     };
-    const html = card({ name: 'write', args, tool });
+    const html = openedCard({ name: 'write', args, tool });
     expect(html).toContain('patch-additions-only');
     expect(html).not.toContain('exec-write-stream');
     expect(html).not.toContain('exec-stream-caret');
     expect(html).toContain('+2 lines');
+  });
+
+  it("keeps a finished call's body out of the DOM until it is opened", () => {
+    const args = { path: 'a.md', content: 'x\ny\n' };
+    const tool: ToolExec = {
+      toolCallId: 'w1',
+      toolName: 'write',
+      args,
+      status: 'done',
+      durationMs: 4,
+      resultText: 'Successfully wrote to a.md',
+    };
+    const html = card({ name: 'write', args, tool });
+    // The wrapper stays (the collapse needs its grid animation); the body does not:
+    // an always-mounted body lays out the whole report, thought trail or file, and a
+    // streaming transcript pays for that layout on every frame of the session.
+    expect(html).toContain('class="exec-content"');
+    expect(html).not.toContain('patch-additions-only');
   });
 
   it('counts nothing for a write that failed', () => {
@@ -341,7 +374,7 @@ describe('terminal card while the command streams', () => {
 
   it('reads a command that has run from its head', () => {
     const command = heredocLines(40).join('\n');
-    const html = card({
+    const html = openedCard({
       name: 'bash',
       args: { command },
       tool: {
@@ -543,7 +576,7 @@ describe('read card line window', () => {
   });
 
   it('names the lines a partial read covered', () => {
-    const html = card({
+    const html = openedCard({
       name: 'read',
       tool: readTool({ offset: 120, limit: 42 }),
     });
@@ -640,7 +673,7 @@ describe('read card for an image', () => {
   });
 
   it('shows a waiting tile rather than an image while the bytes stay on disk', () => {
-    const html = card({ name: 'read', tool: imageTool() });
+    const html = openedCard({ name: 'read', tool: imageTool() });
     expect(html).toContain('exec-image-state');
     expect(html).toContain('screenshot.png');
     expect(html).not.toContain('<img');
@@ -650,7 +683,7 @@ describe('read card for an image', () => {
   });
 
   it('renders the delivered pixels and marks the card as one holding an image', () => {
-    const html = card({
+    const html = openedCard({
       name: 'read',
       tool: imageTool({
         images: [
@@ -665,7 +698,7 @@ describe('read card for an image', () => {
   });
 
   it('says why the host could not read the file', () => {
-    const html = card({
+    const html = openedCard({
       name: 'read',
       tool: imageTool({
         images: [
@@ -679,7 +712,7 @@ describe('read card for an image', () => {
   });
 
   it('describes an image that never came from a file', () => {
-    const html = card({
+    const html = openedCard({
       name: 'read',
       tool: imageTool({ images: [{ ...IMAGE_REF, path: undefined }] }),
     });
@@ -747,10 +780,11 @@ describe('card context menu and badge', () => {
   it('badges an omitted result and says what it means', () => {
     const tool = ctxTool({ ctxEdit: { kind: 'omitted' } });
     live(tool);
-    const html = card({ name: 'read', tool });
+    const html = openedCard({ name: 'read', tool });
     expect(html).toContain('exec-ctx-badge');
     expect(html).toContain('Omitted from context');
-    // The card still paints the real output — the badge is about the model, not about the transcript.
+    // Opening the card still repaints the real output, not the placeholder — the badge
+    // is about the model, not about the transcript.
     expect(html).toContain('the output the model may');
   });
 

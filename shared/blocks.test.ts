@@ -10,6 +10,7 @@ import {
   stripImagePayloads,
   textOfContent,
   toolImagesOf,
+  trimWirePayloads,
 } from './blocks';
 
 describe('textOfContent', () => {
@@ -407,5 +408,102 @@ describe('stripEventImages — the run recap', () => {
       messages: [{ role: 'assistant', content: [] }],
     };
     expect(stripEventImages(event as never)).toBe(event);
+  });
+});
+
+describe('trimWirePayloads', () => {
+  const bigResult = () => ({
+    role: 'toolResult',
+    toolCallId: 't1',
+    toolName: 'subagent',
+    content: [{ type: 'text', text: 'a whole report' }],
+    details: { report: 'the report', reasoning: { turns: [] } },
+    nestedCalls: {
+      calls: [{ id: 't1/1', name: 'bash', arguments: { command: 'ls' } }],
+      complete: false,
+    },
+  });
+
+  it('drops the recap a turn_end carries', () => {
+    const event = {
+      type: 'turn_end',
+      message: { role: 'assistant', content: [] },
+      toolResults: [bigResult()],
+    };
+    expect(trimWirePayloads(event as never)).toEqual({ type: 'turn_end' });
+  });
+
+  it('leaves a bare turn_end alone, by identity', () => {
+    const event = { type: 'turn_end' };
+    expect(trimWirePayloads(event as never)).toBe(event);
+  });
+
+  it('drops the messages an agent_end recaps and keeps the rest', () => {
+    const event = {
+      type: 'agent_end',
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'x' }] }],
+      willRetry: false,
+      futureField: 1,
+    };
+    expect(trimWirePayloads(event as never)).toEqual({
+      type: 'agent_end',
+      willRetry: false,
+      futureField: 1,
+    });
+  });
+
+  it("drops pi's nested-call record from the live end event", () => {
+    const event = {
+      type: 'tool_execution_end',
+      toolCallId: 't1',
+      toolName: 'subagent',
+      result: {
+        content: [{ type: 'text', text: 'done' }],
+        details: { report: 'the report' },
+        nestedCalls: { calls: [{ id: 't1/1', name: 'bash' }], complete: true },
+      },
+    };
+    const forwarded = trimWirePayloads(event as never) as any;
+    expect(forwarded.result.nestedCalls).toBeUndefined();
+    // The fields the reducer folds into the card survive untouched.
+    expect(forwarded.result.content).toEqual(event.result.content);
+    expect(forwarded.result.details).toBe(event.result.details);
+    // The host-side copy is not mutated.
+    expect(event.result.nestedCalls.calls).toHaveLength(1);
+  });
+
+  it('keeps only the fields the settled tool-result pair is read for', () => {
+    for (const type of ['message_start', 'message_end'] as const) {
+      const event = { type, message: bigResult() };
+      const forwarded = trimWirePayloads(event as never) as any;
+      expect(forwarded.message).toEqual({
+        role: 'toolResult',
+        toolCallId: 't1',
+        // The record itself goes; its truncation flag stays — that is what the reducer harvests.
+        nestedCalls: { calls: [], complete: false },
+      });
+      // The original is the host's copy: not a byte moved.
+      expect(event.message.content).toBeDefined();
+      expect(event.message.details).toBeDefined();
+    }
+  });
+
+  it('passes every other event through by identity', () => {
+    const assistantStart = {
+      type: 'message_start',
+      message: { role: 'assistant', content: [] },
+    };
+    expect(trimWirePayloads(assistantStart as never)).toBe(assistantStart);
+    const update = { type: 'message_update', usage: { input: 1 } };
+    expect(trimWirePayloads(update as never)).toBe(update);
+    const start = {
+      type: 'tool_execution_end',
+      toolCallId: 't1',
+      toolName: 'read',
+      result: { content: [{ type: 'text', text: 'x' }] },
+    };
+    expect(trimWirePayloads(start as never)).toBe(start);
+    const missing = { type: 'message_start' };
+    expect(trimWirePayloads(missing as never)).toBe(missing);
   });
 });

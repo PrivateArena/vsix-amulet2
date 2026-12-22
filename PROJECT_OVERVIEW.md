@@ -126,7 +126,7 @@ webview/                  -> PROJECT_OVERVIEW.webview.md
 | shared/protocol.ts                | All four message unions + wire payload shapes                                                                | 620  | `type RpcCommand`, `type RpcEvent`, `type WebviewMessage`, `type HostMessage`, `interface SessionStats`, `interface NestedToolCalls`, `interface ExtensionUiRequest`                                                                                                                                                          |
 | shared/prompt-template.ts         | pi's template/skill expansion, mirrored — the parity contract for client-side insert                         | ~200 | `substitutePromptArgs(content, args)`, `analysePromptTemplate(content): TemplateArgumentShape`, `parseCommandArgs(s)`, `parsePromptInvocation(text)`, `formatSkillBlock(skill)`, `stripTemplateFrontmatter(content)`                                                                                                          |
 | src/prompts/prompt-resource.ts    | Read the prompt/skill file pi reported, refusing anything outside its folders                                | ~140 | `readPromptResource(command, {agentDir, cwd}): { resource } \| { error }`, `MAX_PROMPT_RESOURCE_BYTES`                                                                                                                                                                                                                        |
-| shared/blocks.ts                  | Wire content -> typed blocks; folds streaming deltas                                                         | 214  | `normalizeContent(content: unknown): ContentBlock[]`, `applyAssistantEvent(blocks: ContentBlock[], event?: AssistantStreamEvent): ContentBlock[]`                                                                                                                                                                             |
+| shared/blocks.ts                  | Wire content -> typed blocks; folds streaming deltas; trims dead event payloads                                 | 214  | `normalizeContent(content: unknown): ContentBlock[]`, `applyAssistantEvent(blocks: ContentBlock[], event?: AssistantStreamEvent): ContentBlock[]`, `trimWirePayloads(event: RpcEvent): RpcEvent`                                                                                                                                                                             |
 | shared/thinking-memory.ts         | Which thinking level one model runs on: the `provider/modelId` map, its precedence, and when to send nothing | ~120 | `modelKeyOf(model): string \| null`, `parseThinkingMemory(raw): ThinkingMemory`, `withThinkingLevel(map, key, level): ThinkingMemory`, `chooseThinkingLevel(args): ThinkingChoice`                                                                                                                                            |
 | scripts/rpc-probe.mjs             | Reproduce runtime bugs outside VS Code; appends `tmp/rpc-events.jsonl`                                       | ~70  | CLI: `node scripts/rpc-probe.mjs "<prompt>"` (`PROBE_COMMANDS` env for extra commands, `PROBE_ARGS_JSON` for extra argv)                                                                                                                                                                                                      |
 | scripts/bridge-probe.mjs          | Drive a real `pi -e <bridge>` child through bridge ops, no VS Code, no API key needed                        | ~150 | CLI: `node scripts/bridge-probe.mjs [--session <file>] '<bridge op json>' [--messages]`                                                                                                                                                                                                                                       |
@@ -280,6 +280,18 @@ webview (React)              host (Node)                                pi --mod
     and the dialog paints the censored preview while inserting the untouched body, like every
     other Privacy-mode text leaf. Nothing is submitted here — the submit button still is the
     only thing that runs a turn.
+
+13. **Dead wire payloads stop at the host.** The runtime re-sends settled content the reducer
+  has no case for: `turn_end` recaps the turn's message and every tool result of it (a
+  subagent's report and thought trail, a third crossing), `agent_end` carries the finished
+  reply, and the settled `message_start`/`message_end` tool-result pair repeats what
+  `tool_execution_end` delivered moments before. `trimWirePayloads` (`shared/blocks.ts`) strips
+  those payloads from the forwarded copy — of the settled pair it keeps exactly what the
+  reducer reads: `role`, `toolCallId` and `nestedCalls.complete`. It runs after the host-side
+  readers (image redaction, the subagent-log note), so they see the untouched event, and it
+  never touches history: a reloaded card is built from these payloads, so a trim is forwarding,
+  never data. Long-session renderer CPU was the proof: per-frame bytes cloned by the window
+  process to land in a `default:` case are still per-frame bytes.
 
 ## Domain Rules
 

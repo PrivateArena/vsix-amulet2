@@ -1,4 +1,11 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   LuBot,
   LuCheck,
@@ -9,6 +16,7 @@ import {
 } from 'react-icons/lu';
 import { actions } from '../../apis/actions';
 import { useChatState } from '../../contexts/chat-context';
+import { useRevealedByFind } from '../../stores/find-reveal-store';
 import { useStickToBottom } from '../../hooks/use-stick-to-bottom';
 import { useCopyFeedback } from '../../hooks/use-copy-feedback';
 import { useStreamingToolArgs } from '../../hooks/use-streaming-tool-args';
@@ -305,6 +313,18 @@ function ExecBlockView({
   const defaultExpanded =
     status !== 'done' || isError || (!!subagent && expandSubagent);
   const expanded = expandedOverride ?? defaultExpanded;
+  // A collapsed card does not mount its body. The 0fr grid clips the body from view but
+  // leaves it in layout, and a streaming transcript relays out every frame — paid per
+  // frame for reports, thought trails and whole file bodies nobody can see (a long
+  // session measured 35% renderer CPU on exactly that). Once a card has opened — by
+  // click or by the find bar revealing bodies for its DOM search — its body stays
+  // mounted, because the grid wrapper animates the collapse and wants a body to fold.
+  const revealed = useRevealedByFind();
+  const [everOpened, setEverOpened] = useState(expanded);
+  useEffect(() => {
+    if (expanded) setEverOpened(true);
+  }, [expanded]);
+  const bodyMounted = expanded || revealed || everOpened;
   const now = useTickingClock(live);
   const { copied, copy } = useCopyFeedback();
 
@@ -451,26 +471,29 @@ function ExecBlockView({
           <LuChevronRight />
         </span>
       </div>
-      {/* Always mounted so collapsing can animate; the grid wrapper drives
-          the height transition, the scroll layer keeps output scrollable. */}
+      {/* The wrapper stays mounted so collapsing can animate: the grid drives the height
+          transition and the scroll layer keeps output scrollable; only the body inside
+          is mounted on demand (see `bodyMounted`). */}
       <div className="exec-content-wrap" aria-hidden={!expanded}>
         <div className="exec-content">
           <div
             className="exec-scroll"
             ref={scroller.ref}
             onScroll={scroller.onScroll}>
-            <ToolBody
-              name={name}
-              args={effectiveArgs}
-              result={result}
-              status={status}
-              isError={isError}
-              view={view}
-              typing={typing}
-              images={images}
-              toolCallId={toolCallId}
-              expanded={expanded}
-            />
+            {bodyMounted && (
+              <ToolBody
+                name={name}
+                args={effectiveArgs}
+                result={result}
+                status={status}
+                isError={isError}
+                view={view}
+                typing={typing}
+                images={images}
+                toolCallId={toolCallId}
+                expanded={expanded}
+              />
+            )}
           </div>
         </div>
       </div>

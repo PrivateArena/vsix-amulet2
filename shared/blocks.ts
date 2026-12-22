@@ -16,6 +16,7 @@ import type {
   ContentBlock,
   HistoryMessage,
   ImageBlock,
+  MessageStartEvent,
   RpcEvent,
   TextBlock,
   ThinkingBlock,
@@ -180,6 +181,76 @@ export function stripHistoryImagePayloads(
   messages: HistoryMessage[],
 ): HistoryMessage[] {
   return stripMessageImagePayloads(messages);
+}
+
+/**
+ * Strip the payloads the webview reducer has no case for, from the copy sent to a surface.
+ *
+ * The wire repeats settled content. `turn_end` re-sends the turn's assistant message and
+ * every tool result (`toolResults`, with `content` and `details` whole); `agent_end`
+ * carries the finished reply; and the settled `message_start`/`message_end` pair repeats
+ * what `tool_execution_end` already delivered for the same call. The reducer reads none
+ * of it: `turn_end` has no case at all (`.scratch/pintra-fork.md`: "new unhandled
+ * events"), `agent_end` only flips the streaming flag, and the tool-result pair is
+ * consumed for three fields — `role`, `toolCallId` and `nestedCalls.complete`, which is
+ * all this trim keeps. On a long session the copies are megabytes crossing postMessage
+ * per run — a subagent result costs its report and thought trail a third and fourth
+ * trip — each one structured-cloned by the window process to land in a default case.
+ *
+ * Only the forwarded copy is trimmed, and only after the host-side readers have run (the
+ * subagent-log note, `run-report`, the stats cadence): they see the untouched event.
+ * History keeps every field — a reloaded card is built from these payloads.
+ */
+export function trimWirePayloads(event: RpcEvent): RpcEvent {
+  if (event.type === 'turn_end') {
+    const e = event as { message?: unknown; toolResults?: unknown };
+    if (e.message === undefined && e.toolResults === undefined) return event;
+    return { type: 'turn_end' };
+  }
+  if (event.type === 'agent_end') {
+    const e = event as { messages?: unknown };
+    if (e.messages === undefined) return event;
+    // Rest-spread keeps `willRetry` and any field a newer runtime adds.
+    const { messages, ...rest } = e;
+    void messages;
+    return rest as RpcEvent;
+  }
+  if (event.type === 'tool_execution_end') {
+    const e = event as ToolExecutionEnd & {
+      result?: { nestedCalls?: unknown };
+    };
+    // The live nested rows were built from the children's own `tool_execution_*`
+    // events; only a history load reads pi's record, and history is not an event.
+    if (e.result && e.result.nestedCalls !== undefined) {
+      const { nestedCalls, ...result } = e.result;
+      void nestedCalls;
+      return { ...e, result } as RpcEvent;
+    }
+    return event;
+  }
+  if (event.type === 'message_start' || event.type === 'message_end') {
+    const e = event as MessageStartEvent;
+    const msg = e.message as ToolResultMessage | undefined;
+    if (!msg || (msg as { role?: string }).role !== 'toolResult') return event;
+    return { ...e, message: trimmedToolResultMessage(msg) } as RpcEvent;
+  }
+  return event;
+}
+
+/** The three fields of a settled tool result that the reducer actually reads. */
+function trimmedToolResultMessage(
+  message: ToolResultMessage,
+): ToolResultMessage {
+  const nested = message.nestedCalls;
+  // `content` is required on the wire type but deliberately absent here: the reducer
+  // case that consumes this event reads the role, the call id and the truncation flag.
+  return {
+    role: message.role,
+    toolCallId: message.toolCallId,
+    ...(nested && typeof nested.complete === 'boolean'
+      ? { nestedCalls: { calls: [], complete: nested.complete } }
+      : {}),
+  } as ToolResultMessage;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  anchorScan,
   HEAD_SLOP_PX,
   headScrollTop,
   isAboveTheView,
@@ -68,5 +69,71 @@ describe('headScrollTop', () => {
 
   it('never asks for a negative scroll position', () => {
     expect(headScrollTop(3)).toBe(0);
+  });
+});
+
+/** The forward walk `syncActiveTurn` did before heads were measured lazily. */
+function forwardScan(
+  tops: number[],
+  scrollTop: number,
+): { activeIndex: number; previousTop: number | null } {
+  let activeIndex = 0;
+  let previous: number | null = null;
+  for (let k = 0; k < tops.length; k++) {
+    if (!isAnchoredAtTheView(tops[k], scrollTop)) break;
+    activeIndex = k;
+    if (isAboveTheView(tops[k], scrollTop)) previous = tops[k];
+  }
+  return { activeIndex, previousTop: previous };
+}
+
+describe('anchorScan', () => {
+  it('answers what a forward scan answers, for random transcripts', () => {
+    let seed = 42;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (let run = 0; run < 500; run++) {
+      const count = Math.floor(rnd() * 24);
+      const tops: number[] = [];
+      // Heads climb by up to 30px, so several can share the 20px edge band — the case
+      // the backward step-back past the active head exists for.
+      let top = rnd() * 400 - 200;
+      for (let k = 0; k < count; k++) {
+        top += Math.floor(rnd() * 30);
+        tops.push(top);
+      }
+      const scrollTop = rnd() * 1400 - 100;
+      expect(anchorScan(count, (k) => tops[k], scrollTop)).toEqual(
+        forwardScan(tops, scrollTop),
+      );
+    }
+  });
+
+  it('measures the newest heads first, so a view at the bottom costs a few reads', () => {
+    const tops = Array.from({ length: 150 }, (_, k) => k * 400);
+    const scrollTop = tops[149];
+    const measured: number[] = [];
+    const got = anchorScan(
+      tops.length,
+      (k) => {
+        measured.push(k);
+        return tops[k];
+      },
+      scrollTop,
+    );
+    expect(got).toEqual({ activeIndex: 149, previousTop: tops[148] });
+    // The active head, then one step back for the prompt: never the whole transcript.
+    expect(measured).toEqual([149, 148]);
+  });
+
+  it('says the first turn owns the view when every head is below the edge', () => {
+    // A short transcript scrolled to its head: the forward scan never assigns an active
+    // head and leaves the first turn, and there is no prompt above to jump to.
+    expect(anchorScan(3, (k) => [1000, 1100, 1200][k], 500)).toEqual({
+      activeIndex: 0,
+      previousTop: null,
+    });
   });
 });

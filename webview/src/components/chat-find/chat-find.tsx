@@ -14,6 +14,7 @@ import {
   LuX,
 } from 'react-icons/lu';
 import { findMatches, formatFindCount } from '../../utils/find-query';
+import { setFindReveal } from '../../stores/find-reveal-store';
 import { IconButton } from '../ui/button';
 import {
   clearHighlights,
@@ -136,6 +137,14 @@ export function ChatFind({ containerRef, onReveal }: ChatFindProps) {
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, show, close, step]);
+
+  // Search reads the DOM, so a collapsed card body that is not mounted would hide its
+  // text from the index: reveal every body for as long as the bar is open, and the
+  // content observer below picks the newly mounted text up as a change.
+  useEffect(() => {
+    setFindReveal(open);
+    return () => setFindReveal(false);
+  }, [open]);
 
   // Re-index when the transcript changes underneath an open bar: streamed text, and
   // `aria-hidden` flips from expanding a collapsed tool / thinking block.

@@ -10,9 +10,8 @@ import { LogoText } from '../logo-text';
 import { ProgressBar } from '../progress-bar';
 import { CompactionCard, CompactionProgress } from './compaction-card';
 import {
+  anchorScan,
   headScrollTop,
-  isAboveTheView,
-  isAnchoredAtTheView,
   previousPromptTop,
 } from './jump-controls/jump-targets';
 import { useTranscriptMenu } from './transcript-menu';
@@ -120,18 +119,16 @@ export function EntryList({
     }
     const scrollTop = log.scrollTop;
     const logTop = log.getBoundingClientRect().top;
-    let activeUid = turns[0].dataset.turn ?? null;
-    let previous: number | null = null;
-    for (const turn of turns) {
-      const top = turn.getBoundingClientRect().top - logTop + scrollTop;
-      // Heads ascend, so the first one still below the edge ends the scan: the two rules
-      // below need nothing further down the list.
-      if (!isAnchoredAtTheView(top, scrollTop)) break;
-      activeUid = turn.dataset.turn ?? null;
-      if (isAboveTheView(top, scrollTop)) previous = top;
-    }
-    setActiveUid(activeUid);
-    transcriptJump.publish({ hasPrevious: previous !== null });
+    // Measured backwards from the newest head (see `anchorScan`): a forward scan reads
+    // every head above the fold, which is the whole transcript when the view hugs the
+    // bottom of a long session — and this runs on every streamed frame.
+    const { activeIndex, previousTop } = anchorScan(
+      turns.length,
+      (k) => turns[k].getBoundingClientRect().top - logTop + scrollTop,
+      scrollTop,
+    );
+    setActiveUid(turns[activeIndex].dataset.turn ?? null);
+    transcriptJump.publish({ hasPrevious: previousTop !== null });
   }, [setActiveUid]);
 
   /**

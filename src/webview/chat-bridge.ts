@@ -38,6 +38,7 @@ import { modelKeyOf } from '../../shared/thinking-memory';
 import {
   stripEventImages,
   stripHistoryImagePayloads,
+  trimWirePayloads,
 } from '../../shared/blocks';
 import { authFilePath, readAuthStatus, writeAuthEntry } from '../auth-store';
 import {
@@ -470,7 +471,10 @@ export class ChatBridge implements vscode.Disposable {
     noteSubagentEventLogs(this.subagentLogs, stripped);
     // Reduced motion folds streamed deltas into chunks and flushes the queue ahead of anything else,
     // so the surface sees the wire in order and only the deltas move later.
-    this.pacer.route(stripped);
+    // Payloads the reducer has no case for — the `turn_end` recap, the settled pair's
+    // duplicate result — stop here rather than crossing postMessage to a default case
+    // (`trimWirePayloads`); the structured clone in the window process is the cost.
+    this.pacer.route(trimWirePayloads(stripped));
     // Refresh derived data when a turn completes or the session changes. A run is
     // many turns (one LLM call plus its tool results), so `turn_end` is what keeps
     // the context meter moving inside a long run; the reply is derived from
