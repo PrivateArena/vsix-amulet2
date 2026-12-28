@@ -264,18 +264,20 @@ body.spacing-compact .exec-block.exec-joined-prev {
 }
 
 /* The subagent's task in full. The header only has room for a line of it, so the
-   hover surface is where the prompt is read. Like the nested-row surface it is inert:
-   it lies over the call list, and the list has to stay clickable. */
+   hover surface is where the prompt is read. Like the nested-row surface it is a
+   dwell-opened, scrollable flyout: the task arrives whole and the cap below is what
+   clips it, so a long prompt can be read to the end instead of being cut at a line
+   budget; the dwell delay keeps a passing pointer from spawning the surface. */
 .subagent-prompt-tip {
-  max-width: min(460px, calc(100vw - 24px));
-  pointer-events: none;
+  max-width: min(560px, calc(100vw - 24px));
 }
 
 .subagent-prompt-tip .tooltip-text {
   box-sizing: border-box;
   max-width: none;
-  max-height: 240px;
-  overflow: hidden;
+  max-height: min(420px, 46vh);
+  overflow-y: auto;
+  overscroll-behavior: auto;
   white-space: pre-wrap;
 }
 
@@ -560,6 +562,25 @@ body.animations-disabled .exec-block > .exec-content-wrap {
 
 .exec-block[open] .exec-scroll {
   opacity: 1;
+}
+
+/*
+ * How tall a subagent card body can be made, and the grip to make it. The body stays
+ * content-sized by default (nothing is forced here — a set height would paint dead space
+ * under a short card); only the scroll cap is raised above the base 340px, because that
+ * cap could not show the call list and the thinking list together (the complaint this
+ * raises the ceiling for). The native resize grip lets the reader claim more of the
+ * window; the drag is clamped between min/max below (the UA writes the height itself —
+ * same precedent as `.pp-report`, `.ce-area`). Scoped by `.exec-subagent` (set in the
+ * JSX) rather than `:has(.subagent-calls)` because a collapsed finished card has no body
+ * in the DOM. Whether a drag past the content height works in Chromium's `resize` is an
+ * F5-verified point; if the grip proves awkward, the raised cap alone already fixes the
+ * “too limited” default.
+ */
+.exec-block.exec-subagent .exec-scroll {
+  min-height: 96px;
+  max-height: min(760px, 88vh);
+  resize: vertical;
 }
 
 body.animations-disabled .exec-scroll {

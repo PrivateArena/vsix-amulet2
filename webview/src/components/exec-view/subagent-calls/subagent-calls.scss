@@ -7,12 +7,13 @@
 /* The live command list scrolls on its own so the report stays reachable
    inside the card's own scroll area. Unlike the streaming write body it keeps the browser's
    scroll anchoring: rows are only ever appended here, and when a row above the reader expands
-   (a result opened), anchoring is what keeps their place. */
+   (a result opened), anchoring is what keeps their place. The cap leaves room for the thinking
+   list to be readable too while the card body is resized (`.exec-subagent .exec-scroll`). */
 .sub-call-list {
   display: block;
   margin: 0;
   padding: 4px 0;
-  max-height: 220px;
+  max-height: 320px;
   overflow-y: auto;
   overscroll-behavior: auto;
   list-style: none;
@@ -166,40 +167,69 @@
   font-size: 0.92em;
 }
 
-/* Hover tooltip for a nested row: the full command, then its output. Inert on purpose
-   — the flyout renders inline, so an interactive surface would eat the clicks of the
-   rows it covers, and expanding a row is the gesture that matters here. Content is
-   therefore trimmed to a line budget (`tipHead`/`tipTail`) rather than scrolled. */
+/* Hover surface for a nested row and for a settled thought: the whole text, in labelled
+   sections, in one scroll area. The surface is interactive on purpose: the tip opens above
+   the hovered row and never covers that row itself, so the row's own click is unaffected;
+   a covered *neighbour* row loses one click while a visible surface sits on it — the same
+   trade the compaction history and the command menus already make. The dwell delay means a
+   pointer only passing through never spawns a surface; wheel at the tip's end chains back
+   to the log (`overscroll-behavior: auto`); Escape closes and claims, and the next
+   mousedown outside closes. The clipping is the max-height here — the content arrives
+   whole, not cut to a line budget. */
 .sub-call-tip {
-  max-width: min(440px, calc(100vw - 24px));
-  pointer-events: none;
+  max-width: min(560px, calc(100vw - 24px));
+  max-height: min(420px, 46vh);
+  overflow-y: auto;
+  overscroll-behavior: auto;
 }
 
-.sub-call-tip .tooltip-text {
-  box-sizing: border-box;
-  max-width: none;
-  white-space: pre-wrap;
-  font-family: var(--amulet-monospace);
+/* The single padded block inside the scroll area (the scroll itself is `.sub-call-tip`). */
+.sub-call-tip-body {
+  padding: 6px 9px;
 }
 
-.sub-call-tip-output {
+/* The section voice of the card, at tip size: same idiom as “Report”/“Thinking”. */
+.sub-tip-label {
+  margin: 0 0 2px;
+  color: var(--amulet-fg-faint);
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: var(--amulet-tracking-wide);
+  text-transform: uppercase;
+}
+
+.sub-tip-text {
   box-sizing: border-box;
   margin: 0;
-  padding: 6px 9px;
-  max-height: 220px;
-  overflow: hidden;
-  border-top: 1px solid var(--amulet-block-divider);
-  background: var(--amulet-tool-content-surface);
-  color: var(--amulet-fg-muted);
+  color: var(--amulet-fg);
   font-family: var(--amulet-monospace);
-  font-size: 0.8em;
-  line-height: 1.4;
+  font-size: 0.85em;
+  line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.sub-call-tip-output.is-error {
+/* The output is the quoted part of the answer; an error says so in colour. */
+.sub-tip-output {
+  color: var(--amulet-fg-muted);
+}
+
+.sub-tip-output.is-error {
   color: var(--amulet-error);
+}
+
+/* The horizon between the two sections: the divider token, not the block divider —
+   the faint tier that reads as nothing on a dark flyout background. */
+.sub-tip-horizon {
+  border: none;
+  border-top: 1px solid var(--amulet-border);
+  margin: 8px 0;
+}
+
+/* A thought is prose, not a command: it reads like the opened body, not like the shell. */
+.sub-thought-tip .sub-tip-text {
+  font-family: inherit;
+  font-style: italic;
 }
 
 .sub-call-waiting {
@@ -256,7 +286,7 @@
   display: block;
   margin: 0;
   padding: 2px 0;
-  max-height: 180px;
+  max-height: 240px;
   overflow-y: auto;
   list-style: none;
 }

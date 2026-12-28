@@ -21,6 +21,13 @@ const DEFAULT_GAP = 6;
 const DEFAULT_HOVER_CLOSE_DELAY = 120;
 /** Default dwell before a hover-opened popover opens, in ms (0 = immediate). */
 const DEFAULT_HOVER_OPEN_DELAY = 0;
+/**
+ * Min px of room above a trigger before a `side: 'auto'` popover may grow upward.
+ * Tracks the max-height of the tallest `side: 'auto'` surface — the subagent hover
+ * tips (`min(420px, 46vh)` in `.sub-call-tip`, subagent-calls.scss); raise it together
+ * with that cap, or a tall tip near the window top will clip off the viewport.
+ */
+const AUTO_SIDE_MIN_TOP = 420;
 
 export type PopoverSide =
   | 'auto'
@@ -238,7 +245,7 @@ export function Flyout({
 
     const resolvedSide: 'top' | 'bottom' =
       sideVertical === 'auto'
-        ? spaceBelow > spaceAbove && spaceAbove < 240
+        ? spaceBelow > spaceAbove && spaceAbove < AUTO_SIDE_MIN_TOP
           ? 'bottom'
           : 'top'
         : sideVertical;

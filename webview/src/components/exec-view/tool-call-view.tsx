@@ -51,7 +51,6 @@ import {
   splitPath,
   statusClass,
   summarize,
-  tipHead,
   toolDuration,
   toolFullText,
   toolTarget,
@@ -398,7 +397,7 @@ function ExecBlockView({
 
   return (
     <div
-      className={`exec-block ${statusClass(status)}${isError ? ' error' : ''}${name === 'write' ? ' exec-write' : ''}${images?.length ? ' exec-has-image' : ''}`}
+      className={`exec-block ${statusClass(status)}${isError ? ' error' : ''}${name === 'write' ? ' exec-write' : ''}${images?.length ? ' exec-has-image' : ''}${subagent ? ' exec-subagent' : ''}`}
       // The transcript's right-click menu resolves its target from the DOM, exactly the way it finds
       // the markdown unit a Quote has to come back from.
       {...(tool ? { 'data-tool-call-id': tool.toolCallId } : {})}
@@ -409,10 +408,11 @@ function ExecBlockView({
             from assistive tech. On a subagent card the hover tooltip on that same
             surface carries the task in full, which has nowhere else to be read. */}
         <Tooltip
-          content={subagent && prompt ? tipHead(prompt) : ''}
+          content={subagent ? prompt : ''}
           side="bottom"
           align="start"
           gap={4}
+          hoverOpenDelay={200}
           className="subagent-prompt-tip">
           <button
             type="button"

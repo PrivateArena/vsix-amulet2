@@ -24,7 +24,8 @@ vi.mock('../../../contexts/chat-context', () => ({
   useChatDispatch: () => () => {},
   useReady: () => true,
 }));
-const { SubagentCalls } = await import('./subagent-calls');
+const { SubagentCalls, NestedCallTip, ThoughtTip } =
+  await import('./subagent-calls');
 
 /** What the reducer would hold for a nested call. */
 function nested(over: Partial<ToolExec>): ToolExec {
@@ -768,5 +769,73 @@ describe('subagent card body', () => {
     expect(group?.indexOf('sub-agent-artifacts')).toBeLessThan(
       group?.indexOf('ctl-subagent-artifact') ?? 0,
     );
+  });
+});
+
+describe('the nested-row hover tip', () => {
+  function tip(props: Parameters<typeof NestedCallTip>[0]): string {
+    return renderToStaticMarkup(<NestedCallTip {...props} />);
+  }
+
+  it('labels the command and the output and divides them with a horizon', () => {
+    // The complaint the sections exist for: command and output blended into one mono
+    // wall, so the reader could not tell which half the machine had said.
+    const html = tip({
+      label: 'Bash',
+      command: 'make world',
+      output: 'built ok',
+    });
+    expect(html).toContain('>Command<');
+    expect(html).toContain('>Output<');
+    expect(html).toContain('class="sub-tip-horizon"');
+    expect(html.indexOf('make world')).toBeLessThan(
+      html.indexOf('sub-tip-horizon'),
+    );
+    expect(html.indexOf('sub-tip-horizon')).toBeLessThan(
+      html.indexOf('built ok'),
+    );
+  });
+
+  it('renders a forty-line command whole — the surface scrolls, nothing is clipped to a budget', () => {
+    // `tipHead` would have ended this at line 14 with a “more chars” note; the tip now
+    // carries the whole text and CSS does the clipping.
+    const command = Array.from({ length: 40 }, (_, i) => `step ${i}`).join(
+      '\n',
+    );
+    const html = tip({ label: 'Bash', command });
+    expect(html).toContain('step 0');
+    expect(html).toContain('step 39');
+    expect(html).not.toContain('more chars');
+  });
+
+  it('paints an errored output in the error colour', () => {
+    const html = tip({
+      label: 'Bash',
+      command: 'false',
+      output: 'command not found',
+      isError: true,
+    });
+    expect(html).toContain('sub-tip-output is-error');
+  });
+
+  it('shows no horizon for a call with no output — a reloaded row is the command alone', () => {
+    const html = tip({ label: 'Bash', command: 'make world', isError: true });
+    expect(html).toContain('>Command<');
+    expect(html).not.toContain('sub-tip-horizon');
+    expect(html).not.toContain('>Output<');
+  });
+});
+
+describe('the thought hover', () => {
+  it('labels the thought and shows its whole text', () => {
+    // The settled thought row: one ellipsized line on the card, the whole text here.
+    const html = renderToStaticMarkup(
+      <ThoughtTip
+        text={'Start with the tree.\nThe reducer is the second half.'}
+      />,
+    );
+    expect(html).toContain('>Thought<');
+    expect(html).toContain('Start with the tree.');
+    expect(html).toContain('The reducer is the second half.');
   });
 });

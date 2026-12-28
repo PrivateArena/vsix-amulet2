@@ -92,6 +92,11 @@ Sticky approval alerts · Click to focus · Auto compact · Export chat · Chang
 | Right-click menu of the transcript | `#transcript-menu` → `#transcript-menu-quote`, `#transcript-menu-branch-from-here`, …                        | `entry-list/transcript-menu.tsx`                     |
 | Cancel a running compaction        | `#cancel-compaction`                                                                                         | `entry-list/compaction-card/compaction-progress.tsx` |
 
+The subagent card body also carries a corner resize grip (native `resize: vertical` on
+`.exec-subagent .exec-scroll`). It is not a named control: there is no DOM element to hang
+an id or a `ctl-` class on — the browser owns the grip and the drag, clamped by the CSS
+min/max heights.
+
 ## Dialogs and overlays
 
 | Dialog                    | File                                                              | Ids                                                                                                                                                                                                                                                                                           |

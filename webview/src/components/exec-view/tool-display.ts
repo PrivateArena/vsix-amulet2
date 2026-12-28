@@ -313,10 +313,12 @@ export function changesOf(name: string, args: unknown): ToolEdit[] {
 }
 
 /**
- * Budgets for hover text. A tooltip surface cannot be scrolled — it is inert, so the
- * pointer reaches whatever it covers instead (see `.sub-call-tip` / `.subagent-prompt-tip`
- * in the cards' SCSS) — so what does not fit is simply not shown, and the line count is
- * what keeps the surface inside the window.
+ * Budgets for hover text. The subagent card's hover surfaces are scrollable and now
+ * receive the FULL text — their clipping is a CSS max-height (`.sub-call-tip`,
+ * `.subagent-prompt-tip`) — so these constants no longer gate those three call sites.
+ * They stay for anything that still needs a line budget rather than a scroll: a
+ * surface that cannot be scrolled, or a caller that must fit a fixed number of lines.
+ * See `tool-display.test.ts` for the clipping semantics themselves.
  */
 export const TIP_TAIL_LINES = 14;
 export const TIP_TAIL_CHARS = 1200;

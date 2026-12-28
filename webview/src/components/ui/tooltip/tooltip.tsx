@@ -39,6 +39,8 @@ export interface TooltipProps {
   gap?: number;
   minWidth?: number;
   hoverCloseDelay?: number;
+  /** Dwell on the trigger required to open on hover. 0 opens immediately. */
+  hoverOpenDelay?: number;
   /** Extra class applied to the tooltip surface. */
   className?: string;
 }
@@ -57,6 +59,7 @@ export function Tooltip({
   gap = 6,
   minWidth,
   hoverCloseDelay,
+  hoverOpenDelay,
   className,
 }: TooltipProps) {
   if (!isValidElement(children)) return children;
@@ -73,6 +76,7 @@ export function Tooltip({
       minWidth={minWidth}
       openOnHover
       hoverCloseDelay={hoverCloseDelay}
+      hoverOpenDelay={hoverOpenDelay}
       disabled={disabled || empty}
       trigger={({ ref, triggerProps }) => {
         const child = children as ReactElement<

@@ -421,6 +421,29 @@ describe('a finished subagent card', () => {
     expect(html).toContain('class="exec-content-wrap" aria-hidden="true"');
   });
 
+  it('wears the root class the body resize rule is scoped to', () => {
+    // `.exec-subagent .exec-scroll` is where the native resize grip and the raised cap
+    // live; a card that lost the class would silently lose them with it.
+    useSubagentExpandStore.setState({ expanded: false });
+    const html = card({ name: 'subagent', tool: settled });
+    expect(html).toContain('exec-subagent');
+  });
+
+  it('leaves a plain card without the subagent root class', () => {
+    // The grip is the subagent card's, not every card's: the 340px default stays.
+    const html = card({
+      name: 'bash',
+      tool: {
+        toolCallId: 'B',
+        toolName: 'bash',
+        status: 'done',
+        args: { command: 'ls' },
+        resultText: 'a file',
+      },
+    } as never);
+    expect(html).not.toContain('exec-subagent');
+  });
+
   it('keeps the report open when the human asked it to (amulet.expandSubagent)', () => {
     applySubagentExpandConfig({ expandSubagent: true } as never);
     const html = card({ name: 'subagent', tool: settled });

@@ -18,8 +18,6 @@ import {
   countCallRows,
   oneLine,
   splitPath,
-  tipHead,
-  tipTail,
   toolDuration,
   toolFullText,
   toolRowPreview,
@@ -346,6 +344,10 @@ function ThinkingSection({
  * while the run goes on) is the *default*, and a click is an override that survives the default changing under it —
  * including the moment the human flips **Uncollapse subagents** in the menu, which is what makes an already-drawn
  * transcript respond instead of waiting for a reload.
+ *
+ * A settled row also answers the hover: the ellipsized line is the thought's first line, and the dwell-opened
+ * surface is the whole text — the same glance a call row's tip gives. A `live` row has no tip: its full text
+ * does not exist yet (the tail IS the line), and the settled row that replaces it carries the hover.
  */
 function ThinkingRow({
   entry,
@@ -375,40 +377,48 @@ function ThinkingRow({
   return (
     <li
       className={`sub-thought${open ? ' is-open' : ''}${live ? ' is-live' : ''}`}>
-      <div
-        className={`sub-call-row sub-thought-row${
-          live ? '' : ' sub-call-row-openable'
-        }`}
-        role={live ? undefined : 'button'}
-        tabIndex={live ? undefined : 0}
-        aria-expanded={live ? undefined : open}
-        onClick={live ? undefined : toggle}
-        onKeyDown={
-          live
-            ? undefined
-            : (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  toggle();
+      <Tooltip
+        content={() => <ThoughtTip text={text} />}
+        side="auto"
+        align="start"
+        className="sub-call-tip sub-thought-tip"
+        hoverOpenDelay={200}
+        disabled={live}>
+        <div
+          className={`sub-call-row sub-thought-row${
+            live ? '' : ' sub-call-row-openable'
+          }`}
+          role={live ? undefined : 'button'}
+          tabIndex={live ? undefined : 0}
+          aria-expanded={live ? undefined : open}
+          onClick={live ? undefined : toggle}
+          onKeyDown={
+            live
+              ? undefined
+              : (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggle();
+                  }
                 }
-              }
-        }>
-        <span className="sub-call-state" aria-hidden>
-          {live ? (
-            <LoadingPulse
-              variant="pulse"
-              size="sm"
-              className="sub-call-pulse"
-            />
-          ) : (
-            <LuBrain />
-          )}
-        </span>
-        <span className="sub-call-name">
-          {entry.turn > 0 ? `Turn ${entry.turn}` : 'Thinking'}
-        </span>
-        <span className="sub-thought-preview">{preview}</span>
-      </div>
+          }>
+          <span className="sub-call-state" aria-hidden>
+            {live ? (
+              <LoadingPulse
+                variant="pulse"
+                size="sm"
+                className="sub-call-pulse"
+              />
+            ) : (
+              <LuBrain />
+            )}
+          </span>
+          <span className="sub-call-name">
+            {entry.turn > 0 ? `Turn ${entry.turn}` : 'Thinking'}
+          </span>
+          <span className="sub-thought-preview">{preview}</span>
+        </div>
+      </Tooltip>
       {open && <pre className="sub-call-output sub-thought-body">{text}</pre>}
     </li>
   );
@@ -490,20 +500,22 @@ function NestedCallRow({
         </span>
         <span className="sub-call-name">{label}</span>
         {/* The row is ellipsized by CSS; the surface carries the whole command and the
-            output it produced. Both are cut to a line budget instead of scrolling, and
-            the surface is inert, so the rows it covers stay clickable. */}
+            whole output it produced. It opens on a dwell and scrolls, so the rows under
+            it only lose a click while a visible surface sits on them — the same trade
+            the compaction history and the command menus already make. */}
         <Tooltip
           content={() => (
             <NestedCallTip
               label={label}
-              command={tipHead(fullText || preview)}
+              command={fullText || preview}
               output={result}
               isError={tool.isError}
             />
           )}
-          side="top"
+          side="auto"
           align="start"
           className="sub-call-tip"
+          hoverOpenDelay={200}
           disabled={!hasTip}>
           <span className={`sub-call-cmd${preview ? '' : ' is-empty'}`}>
             {target.dir && <span className="sub-call-dir">{target.dir}</span>}
@@ -582,14 +594,16 @@ function NestedCallRow({
 }
 
 /**
- * Hover body for a nested row: the call in full, then the output it produced.
+ * Hover body for a nested row: the call in full, then the output it produced, in two
+ * labelled sections over a horizon line — the same Command/Output reading the opened row
+ * gives, without the click.
  *
- * The row itself is one ellipsized line and its output sits behind a click, so this
- * is the "what did that command actually return" glance — with the tail of a long
- * output, because the interesting line of a wall of text is at the end. A reloaded row
- * has no output at all, so its surface carries the command alone.
+ * The row itself is one ellipsized line, so this is the “what did that command actually
+ * return” glance, and it carries the WHOLE text both ways: the surface scrolls (see
+ * `.sub-call-tip`), so nothing is clipped to fit. A reloaded row has no output at all,
+ * so its surface is the command section alone — and no horizon.
  */
-function NestedCallTip({
+export function NestedCallTip({
   label,
   command,
   output,
@@ -601,13 +615,35 @@ function NestedCallTip({
   isError?: boolean;
 }) {
   return (
-    <>
-      <div className="tooltip-text">{command || `${label}: no arguments`}</div>
+    <div className="sub-call-tip-body">
+      <div className="sub-tip-label">Command</div>
+      <pre className="sub-tip-text sub-tip-command">
+        {command || `${label}: no arguments`}
+      </pre>
       {output && (
-        <pre className={`sub-call-tip-output${isError ? ' is-error' : ''}`}>
-          {tipTail(output)}
-        </pre>
+        <>
+          <hr className="sub-tip-horizon" />
+          <div className="sub-tip-label">Output</div>
+          <pre
+            className={`sub-tip-text sub-tip-output${isError ? ' is-error' : ''}`}>
+            {output}
+          </pre>
+        </>
       )}
-    </>
+    </div>
+  );
+}
+
+/**
+ * Hover body for a settled thought: the whole text, under the section voice the card
+ * uses elsewhere. The row is one ellipsized line and its body sits behind a click, so
+ * this is the “what did it really think” glance without the disclosure.
+ */
+export function ThoughtTip({ text }: { text: string }) {
+  return (
+    <div className="sub-call-tip-body">
+      <div className="sub-tip-label">Thought</div>
+      <pre className="sub-tip-text">{text}</pre>
+    </div>
   );
 }
