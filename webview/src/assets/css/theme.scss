@@ -113,7 +113,7 @@
   bottom: 0;
   left: 0;
   right: 0;
-  z-index: 100;
+  z-index: var(--amulet-z-composer);
   /* Tight frame — the composer card carries its own shadow, so the wrap only
      needs enough inset to separate it from the panel edges. */
   padding: 0.05rem 0.2rem 0.2rem;
@@ -146,4 +146,12 @@
 
 .chat-input-scrolled::before {
   opacity: 1;
+}
+
+/* The reciprocal of `.exec-block:has(.flyout)`: a surface opened from the composer (the
+   model dropdown, the context meter) is a DOM child of this wrap, and a `.flyout` cannot
+   lift itself out of a stacking context — so while one is open the wrap takes the seat
+   above a lifted card, or a dwell tip would paint over the menu the click is on. */
+.chat-input-wrap:has(.flyout) {
+  z-index: calc(var(--amulet-z-composer) + 2);
 }

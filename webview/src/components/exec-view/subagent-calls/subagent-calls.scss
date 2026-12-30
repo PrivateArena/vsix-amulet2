@@ -175,10 +175,11 @@
    pointer only passing through never spawns a surface; wheel at the tip's end chains back
    to the log (`overscroll-behavior: auto`); Escape closes and claims, and the next
    mousedown outside closes. The clipping is the max-height here — the content arrives
-   whole, not cut to a line budget. */
+   whole, not cut to a line budget, and `placeVerticalTop` (ui/flyout/placement.ts) keeps
+   the box inside the viewport so the end of a long command or output is reachable. */
 .sub-call-tip {
   max-width: min(560px, calc(100vw - 24px));
-  max-height: min(420px, 46vh);
+  max-height: min(525px, 57.5vh);
   overflow-y: auto;
   overscroll-behavior: auto;
 }

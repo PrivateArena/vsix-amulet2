@@ -179,6 +179,10 @@
 
   --amulet-header-height: 30px;
   --amulet-z-dropdown: 3000;
+  /* The composer's float over the log (`.chat-input-wrap`). Anything in the transcript
+     that has to paint above it — a card with an open hover surface, see
+     `.exec-block:has(.flyout)` — takes a seat above this one. */
+  --amulet-z-composer: 100;
 
   --amulet-font: 'Amulet Mono', ui-sans-serif, sans-serif;
   --amulet-font-size: 13px;

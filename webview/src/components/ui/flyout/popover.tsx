@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { useClickOutside } from '../../../hooks/use-click-outside';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
+import { placeVerticalTop } from './placement';
 import './popover.scss';
 
 // Positioning is computed in JS against the viewport, so these px/ms values
@@ -24,10 +25,12 @@ const DEFAULT_HOVER_OPEN_DELAY = 0;
 /**
  * Min px of room above a trigger before a `side: 'auto'` popover may grow upward.
  * Tracks the max-height of the tallest `side: 'auto'` surface — the subagent hover
- * tips (`min(420px, 46vh)` in `.sub-call-tip`, subagent-calls.scss); raise it together
- * with that cap, or a tall tip near the window top will clip off the viewport.
+ * tips (`min(525px, 57.5vh)` in `.sub-call-tip`, subagent-calls.scss); raise it
+ * together with that cap, so a tall tip is not sent upward into less room than it
+ * needs. It is only the side choice: `placeVerticalTop` is what keeps the box on
+ * screen once the side is picked.
  */
-const AUTO_SIDE_MIN_TOP = 420;
+const AUTO_SIDE_MIN_TOP = 525;
 
 export type PopoverSide =
   | 'auto'
@@ -268,14 +271,25 @@ export function Flyout({
     const cbRect = cb?.getBoundingClientRect();
     const originX = cbRect ? cbRect.left + cb!.clientLeft : 0;
     const originY = cbRect ? cbRect.top + cb!.clientTop : 0;
-    const cbBottom = cbRect ? originY + cb!.clientHeight : vh;
 
-    const style: React.CSSProperties = { left: left - originX, minWidth: minW };
-    if (resolvedSide === 'bottom') {
-      style.top = Math.round(r.bottom + gap - originY);
-    } else {
-      style.bottom = Math.round(cbBottom - r.top + gap);
-    }
+    // The height is read from the mounted box (this runs in a layout effect, so the
+    // box is laid out before the browser paints), and the top edge is clamped so the
+    // whole box stays inside the viewport rather than hanging past its bottom.
+    const height = popoverRef.current?.offsetHeight ?? 0;
+    const top = placeVerticalTop(resolvedSide, {
+      triggerTop: r.top,
+      triggerBottom: r.bottom,
+      viewportHeight: vh,
+      gap,
+      margin,
+      height,
+    });
+
+    const style: React.CSSProperties = {
+      left: left - originX,
+      top: Math.round(top - originY),
+      minWidth: minW,
+    };
     return { side: resolvedSide, style };
   }, [sideVertical, align, minWidth, gap]);
 
@@ -298,10 +312,17 @@ export function Flyout({
   useEffect(() => {
     if (!open) return;
     const raf = requestAnimationFrame(reposition);
+    // A box that changes size after the first pass — a list filling in, text reflowing
+    // at a new width — has to be re-placed, or its clamped top goes stale and its tail
+    // hangs past the viewport again. The clamp writes `top`, never a size, so this cannot
+    // feed itself.
+    const resize = new ResizeObserver(reposition);
+    if (popoverRef.current) resize.observe(popoverRef.current);
     window.addEventListener('resize', reposition);
     window.addEventListener('scroll', reposition, true);
     return () => {
       cancelAnimationFrame(raf);
+      resize.disconnect();
       window.removeEventListener('resize', reposition);
       window.removeEventListener('scroll', reposition, true);
     };

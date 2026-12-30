@@ -29,10 +29,12 @@
 
 /* A card with an open hover surface has to beat the cards stacked after it: a joined
    card is its own stacking context (`isolation: isolate`), and a `.flyout` inside it
-   cannot lift itself out of that. */
+   cannot lift itself out of that. It also has to beat the composer, which floats over
+   the log at `--amulet-z-composer` for the same reason: a surface that stays under it
+   is a box the reader can scroll to but never finish reading. */
 .exec-block:has(.flyout) {
   position: relative;
-  z-index: 4;
+  z-index: calc(var(--amulet-z-composer) + 1);
 }
 
 /* Joined stacking: collapse adjacent calls */
@@ -275,7 +277,7 @@ body.spacing-compact .exec-block.exec-joined-prev {
 .subagent-prompt-tip .tooltip-text {
   box-sizing: border-box;
   max-width: none;
-  max-height: min(420px, 46vh);
+  max-height: min(525px, 57.5vh);
   overflow-y: auto;
   overscroll-behavior: auto;
   white-space: pre-wrap;
