@@ -3,6 +3,7 @@ import type { HostMessage } from '../../shared/protocol';
 import { actions } from './apis/actions';
 import { onHostMessage } from './apis/vscode';
 import { composer } from './stores/composer-store';
+import { confirm } from './stores/confirm-store';
 import { contextSurgery } from './stores/context-surgery-store';
 import { toolStop } from './stores/tool-stop-store';
 import { projectFiles } from './stores/project-files-store';
@@ -161,7 +162,19 @@ export function Shell() {
         }) !== 'run'
       )
         return;
-      actions.abort();
+      // Esc ends a turn too easily — one stray keystroke discards a nearly-finished subagent call —
+      // so the key asks first while the Stop button stays instant: a click on a button labelled
+      // Stop is already the confirmation. The dialog claims its own Escape (`useEscapeKey` capture),
+      // so a second Esc cancels the question rather than stacking another one.
+      void confirm({
+        title: 'Stop this run?',
+        message:
+          'Escape would stop the current turn. Stop aborts it; Cancel keeps the agent working.',
+        confirmLabel: 'Stop',
+        confirmVariant: 'error',
+      }).then((ok) => {
+        if (ok) actions.abort();
+      });
     },
     state.streaming &&
       state.pendingUi.length === 0 &&
