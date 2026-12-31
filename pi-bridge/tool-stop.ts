@@ -171,6 +171,16 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * `collapse`, minus shell quotes and escapes. bash eats the quotes before the argv exists, so the recorded
+ * `python3 -c "import time; time.sleep(1e9)"` becomes the process `python3 -c import time; time.sleep(1e9)` —
+ * text-identical apart from characters no process can carry. Flattening both sides keeps the exact aim exact
+ * for every quoted argument, which is what the deadlock-stop exists for.
+ */
+function flatten(text: string): string {
+  return collapse(text).replace(/["'\\]/g, '');
+}
+
 /** Whether this table's start times are wall clock at all (Windows CIM and a baseless `/proc` say no). */
 function reportsStartTimes(table: ProcessTable): boolean {
   return table.timeBase === 'epoch';
@@ -230,10 +240,10 @@ export function planStop(
       'no process this child owns began as late as that call — it has probably already ended.',
     );
   }
-  const needle = collapse(call.command);
+  const needle = flatten(call.command);
   const exact =
     needle.length >= 2
-      ? pool.filter((info) => collapse(info.cmdline).includes(needle))
+      ? pool.filter((info) => flatten(info.cmdline).includes(needle))
       : [];
   if (exact.length === 1) {
     return {

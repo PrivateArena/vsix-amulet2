@@ -369,6 +369,49 @@ describe('planStop', () => {
       matched: 'command',
     });
   });
+
+  it('aims at the exec-ed process even though bash ate the command\'s quotes', () => {
+    // The hung-inline-python case: the recorded command carries the quotes bash consumed at exec, so the
+    // process text is quote-free. Matching the raw text loses exactly the calls this button exists for,
+    // and the fallback then refuses — the stuck card this fix retires.
+    const plan = planStop(
+      call({ command: 'python3 -c "import time; time.sleep(1000000)"' }),
+      table([
+        proc({
+          pid: 88,
+          executable: 'python3',
+          cmdline: 'python3 -c import time; time.sleep(1000000)',
+        }),
+      ]),
+    );
+    expect(plan).toMatchObject({
+      ok: true,
+      target: { pid: 88 },
+      matched: 'command',
+    });
+  });
+
+  it('still text-identifies a quoted command while another call is live', () => {
+    // Exact match needs no single-call rule: even with a second live call, the quote-flattened text picks
+    // the one process that carries it, so a concurrent batch cannot force a refusal here.
+    const plan = planStop(
+      call({ toolCallId: 'a', command: "python3 -c 'import time; time.sleep(1000000)'" }),
+      table([
+        proc({
+          pid: 90,
+          executable: 'python3',
+          cmdline: 'python3 -c import time; time.sleep(1000000)',
+        }),
+        shellFor('tail -f log', 91),
+      ]),
+      2,
+    );
+    expect(plan).toMatchObject({
+      ok: true,
+      target: { pid: 90 },
+      matched: 'command',
+    });
+  });
 });
 
 // --------------------------------------------------------------------------- the note
