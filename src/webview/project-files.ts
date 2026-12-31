@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { ProjectFilesResult } from '../../shared/protocol';
@@ -102,6 +103,21 @@ async function scanProjectFiles(
   cwd: string,
   token: vscode.CancellationToken,
 ): Promise<Listing> {
+  // Git already knows which files belong to the project: `git ls-files` walks the working
+  // tree and drops everything `.gitignore` (plus `.git/info/exclude` and the user's global
+  // ignores) hides. VS Code's `findFiles` does not read ignore files, so without this a
+  // mention list would offer build output and archived work folders the project itself
+  // ignores. When git is absent or `cwd` is not a repo, fall through to the plain crawl.
+  const viaGit = await gitProjectFiles(cwd, token);
+  if (viaGit) {
+    const all = toProjectPaths(
+      viaGit.map((rel) => path.resolve(cwd, rel)),
+      cwd,
+    );
+    const truncated = all.length > MAX_FILES;
+    return { paths: truncated ? all.slice(0, MAX_FILES) : all, truncated };
+  }
+
   // A `RelativePattern` with a Uri base scopes the search to the runtime's directory even
   // when that folder is not itself a workspace folder. Asking for one over the cap is how
   // `truncated` is detected.
@@ -121,6 +137,62 @@ async function scanProjectFiles(
   // the project's own top levels rather than an alphabetical accident.
   return { paths: truncated ? all.slice(0, MAX_FILES) : all, truncated };
 }
+
+/**
+ * `git ls-files` over `cwd`: tracked files plus untracked ones that no ignore rule hides.
+ * Resolves to `null` when git is not installed, `cwd` is not a repo, or the crawl was
+ * cancelled — every such case is a "git cannot answer" and the caller falls back to the
+ * VS Code crawl. Paths come back relative to `cwd`, NUL-separated so a filename with a
+ * newline cannot split one entry into two.
+ */
+function gitProjectFiles(
+  cwd: string,
+  token: vscode.CancellationToken,
+): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    const child = spawn(
+      'git',
+      [
+        '--no-optional-locks',
+        'ls-files',
+        '-z',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+      ],
+      {
+        cwd,
+        shell: false,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
+    let out = '';
+    let settled = false;
+    const finish = (value: string[] | null): void => {
+      if (settled) return;
+      settled = true;
+      child.stdout?.destroy();
+      child.kill('SIGKILL');
+      resolve(value);
+    };
+    const cancel = () => finish(null);
+    token.onCancellationRequested(cancel);
+    child.stdout.setEncoding('utf-8');
+    child.stdout.on('data', (chunk: string) => {
+      if (out.length < GIT_OUTPUT_CEILING) out += chunk;
+    });
+    child.on('error', () => finish(null));
+    child.on('close', (code) => {
+      if (code !== 0) return finish(null);
+      const rels = out.split('\0').filter((s) => s.length > 0);
+      finish(rels);
+    });
+  });
+}
+
+/** Bound on git output the host will hold (a few MB of paths is already past the result cap). */
+const GIT_OUTPUT_CEILING = 4_000_000;
 
 /**
  * Directories no completion ever needs: dependency trees, VCS metadata, build output.
