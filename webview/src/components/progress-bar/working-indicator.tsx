@@ -46,7 +46,7 @@ export function ProgressBar() {
                   // means the token count being divided is the character estimate — ±2×, so it prints a `~`.
                   estimated
                     ? 'Output tokens per second of the subagent this turn is waiting on — estimated from its streamed characters (±2×), over the time the runtime says it has been writing (its own clock, prompt processing excluded)'
-                    : 'Output tokens per second — what the model wrote, over the time the runtime says it spent writing it (its own clock, prompt processing excluded). While a lone subagent runs and nothing of the parent’s is streaming, this is that child’s measured figure'
+                    : 'Output tokens per second of the responses this turn has finished — what the model wrote, over the time the runtime says it spent writing it (its own clock, prompt processing excluded). It steps once per response, at its end; while a lone subagent runs and nothing of the parent’s is streaming, this is that child’s measured figure'
                 }>
                 {`${estimated ? 'D:~' : 'D:'}${formatTokensPerSecond(decode)} t/s`}
               </span>

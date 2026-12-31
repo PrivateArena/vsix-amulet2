@@ -1,18 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { ContentBlock, Usage } from '../../../../shared/protocol';
+import type { Usage } from '../../../../shared/protocol';
 import {
-  CHARS_PER_TOKEN,
-  countOutputTokens,
-  estimateTokens,
   formatTokensPerSecond,
   generatedTokensPerSecond,
   generationMs,
-  NO_BASELINE,
   prefillTokensPerSecond,
   promptTokens,
   timeToFirstToken,
-  windowRate,
-  type RateSample,
 } from './token-rate';
 
 const usage = (over: Partial<Usage> = {}): Usage => ({
@@ -24,165 +18,10 @@ const usage = (over: Partial<Usage> = {}): Usage => ({
   ...over,
 });
 
-const text = (t: string): ContentBlock[] => [{ type: 'text', text: t }];
-
-describe('token-rate — output counting', () => {
-  it('estimates tokens from characters', () => {
-    expect(estimateTokens(0)).toBe(0);
-    expect(estimateTokens(40)).toBe(10);
-    expect(estimateTokens(-5)).toBe(0);
-  });
-
-  it('counts text, thinking and streamed tool arguments', () => {
-    const blocks: ContentBlock[] = [
-      { type: 'thinking', thinking: 'aaaa' },
-      { type: 'text', text: 'bbbbbb' },
-      { type: 'toolCall', id: 'c1', name: 'bash', partialArgs: '{"comm' },
-    ];
-    expect(countOutputTokens('m1', blocks, undefined, NO_BASELINE).tokens).toBe(
-      estimateTokens(4 + 6 + 6),
-    );
-  });
-
-  it('anchors on reported usage and estimates only what follows', () => {
-    // pi reports usage at block boundaries: 100 output tokens are known while the
-    // message has produced 400 characters of them.
-    const anchored = countOutputTokens(
-      'm1',
-      text('x'.repeat(400)),
-      usage({ output: 100 }),
-      NO_BASELINE,
-    );
-    expect(anchored.baseline).toEqual({
-      uid: 'm1',
-      tokens: 100,
-      chars: 400,
-      charsPerToken: CHARS_PER_TOKEN,
-    });
-    expect(anchored.tokens).toBe(100);
-
-    // More characters on the same message: the anchor holds, the excess is estimated.
-    expect(
-      countOutputTokens(
-        'm1',
-        text('x'.repeat(480)),
-        usage({ output: 100 }),
-        anchored.baseline,
-      ).tokens,
-    ).toBe(120);
-
-    // A higher report moves the anchor; a lower one never does.
-    expect(
-      countOutputTokens(
-        'm1',
-        text('x'.repeat(500)),
-        usage({ output: 130 }),
-        anchored.baseline,
-      ).baseline.tokens,
-    ).toBe(130);
-    expect(
-      countOutputTokens(
-        'm1',
-        text('x'.repeat(500)),
-        usage({ output: 10 }),
-        anchored.baseline,
-      ).baseline.tokens,
-    ).toBe(100);
-  });
-
-  it('re-anchors for a different message instead of inheriting its predecessor', () => {
-    const previous = countOutputTokens(
-      'm1',
-      text('x'.repeat(400)),
-      usage({ output: 100 }),
-      NO_BASELINE,
-    );
-    const next = countOutputTokens(
-      'm2',
-      text(''),
-      undefined,
-      previous.baseline,
-    );
-    expect(next.baseline).toEqual({
-      uid: 'm2',
-      tokens: 0,
-      chars: 0,
-      charsPerToken: CHARS_PER_TOKEN,
-    });
-    expect(next.tokens).toBe(0);
-  });
-
-  it('learns this model\u2019s chars-per-token from its own reports', () => {
-    // Two reports 100 tokens apart, with 250 characters between them: the runtime has just said that one of
-    // its tokens costs 2.5 characters. The constant says 4, which is what made the readout report 60 % of the
-    // provider's figure on a reasoning model (measured 1.6\u20133.4 c/t on thinking-heavy output).
-    const first = countOutputTokens(
-      'm1',
-      text('x'.repeat(250)),
-      usage({ output: 40 }),
-      NO_BASELINE,
-    );
-    const second = countOutputTokens(
-      'm1',
-      text('x'.repeat(500)),
-      usage({ output: 140 }),
-      first.baseline,
-    );
-    // Half-way to the measurement, because one pair of reports is one sample and block ends can straddle a
-    // thinking block this side of the count.
-    expect(second.baseline.charsPerToken).toBeCloseTo(3.25, 5);
-    // The anchor sits exactly on the report, so nothing is estimated at this instant…
-    expect(second.tokens).toBe(140);
-    // …and what streams after it is counted at the measured rate: 325 more characters are 100 tokens, not
-    // the 81 that `CHARS_PER_TOKEN` would have called them.
-    expect(
-      countOutputTokens(
-        'm1',
-        text('x'.repeat(825)),
-        usage({ output: 140 }),
-        second.baseline,
-      ).tokens,
-    ).toBe(240);
-
-    // A tiny report step is noise, not a measurement: the calibration stays where it was.
-    const noisy = countOutputTokens(
-      'm1',
-      text('x'.repeat(520)),
-      usage({ output: 142 }),
-      second.baseline,
-    );
-    expect(noisy.baseline.charsPerToken).toBeCloseTo(3.25, 5);
-  });
-
-  it('carries the calibration into the next message instead of restarting at the constant', () => {
-    const first = countOutputTokens(
-      'm1',
-      text('x'.repeat(250)),
-      usage({ output: 40 }),
-      NO_BASELINE,
-    );
-    const learned = countOutputTokens(
-      'm1',
-      text('x'.repeat(500)),
-      usage({ output: 140 }),
-      first.baseline,
-    );
-    const next = countOutputTokens(
-      'm2',
-      text('x'.repeat(200)),
-      undefined,
-      learned.baseline,
-    );
-    // m2 has reported nothing, so all of it is estimate \u2014 at the rate this run already measured.
-    expect(next.baseline.charsPerToken).toBeCloseTo(3.25, 5);
-    expect(next.tokens).toBe(62);
-  });
-});
-
-describe('token-rate \u2014 the runtime\u2019s own clock', () => {
+describe('token-rate — the runtime’s own clock', () => {
   const gen = (outputTokens: number, ms: number) => ({ outputTokens, ms });
 
-  it('takes the prompt out of a response\u2019s time', () => {
+  it('takes the prompt out of a response’s time', () => {
     // The measured case behind the whole change: a response with a 9 k-token fresh prompt wrote 29 tokens in
     // 6 598 ms, almost all of it prefill. Left in, that prefill is the 4 t/s the readout used to print.
     expect(generationMs(gen(400, 10_000), 2_000)).toBe(8_000);
@@ -205,49 +44,21 @@ describe('token-rate \u2014 the runtime\u2019s own clock', () => {
     // 40 tokens in 2 s: the figure is the run's, not the client's guess.
     expect(generatedTokensPerSecond(gen(40, 2_000), undefined)).toBe(20);
   });
+
+  it('lands on the server’s own figure', () => {
+    // Captured from a live `pi --mode rpc` child against a local server that logs its own decode rate: the
+    // two rows are consecutive responses of one turn, the first with a cold 3.5 k-token prompt. The server
+    // printed 73.8 and 60.2 t/s; `durationMs` alone says 31.5 and 51.4, which is the gap this subtraction
+    // closes. The client's own time-to-first-token (2 037 / 116 ms) is within a few ms of the server's ttft.
+    expect(generatedTokensPerSecond(gen(112, 3_557), 2_037)).toBeCloseTo(
+      73.8,
+      0,
+    );
+    expect(generatedTokensPerSecond(gen(36, 701), 116)).toBeCloseTo(60.2, -1);
+  });
 });
 
-describe('token-rate — rates', () => {
-  const samples: RateSample[] = [
-    { at: 0, tokens: 0 },
-    { at: 1000, tokens: 10 },
-    { at: 2000, tokens: 40 },
-  ];
-
-  it('differentiates samples over the trailing window', () => {
-    expect(windowRate(samples, 2000, 4000)).toBeCloseTo(20);
-  });
-
-  it('drops samples that fell out of the window', () => {
-    // With a 1.5s window the first sample no longer counts: 30 tokens in 1s.
-    expect(windowRate(samples, 2000, 1500)).toBeCloseTo(30);
-  });
-
-  it('returns null while the window is too thin to mean anything', () => {
-    expect(windowRate([], 1000, 4000)).toBeNull();
-    expect(windowRate([{ at: 0, tokens: 5 }], 1000, 4000)).toBeNull();
-    expect(
-      windowRate(
-        [
-          { at: 1000, tokens: 0 },
-          { at: 1200, tokens: 20 },
-        ],
-        1200,
-        4000,
-      ),
-    ).toBeNull(); // span under the minimum
-    expect(
-      windowRate(
-        [
-          { at: 0, tokens: 0 },
-          { at: 2000, tokens: 2 },
-        ],
-        2000,
-        4000,
-      ),
-    ).toBeNull(); // too few tokens moved
-  });
-
+describe('token-rate — prefill', () => {
   it('sums uncached and cached prompt tokens for the prefill estimate', () => {
     expect(promptTokens(undefined)).toBe(0);
     expect(

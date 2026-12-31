@@ -14,12 +14,8 @@ import {
 import {
   createSubagentRateMeter,
   measureSubagentRate,
-  type SubagentRate,
   type SubagentRateMeter,
 } from '../exec-view/subagent-calls/subagent-rate';
-
-/** Re-measurement period: steadier than the delta stream, cheaper than one per token. */
-const TICK_MS = 400;
 
 /**
  * The assistant message currently streaming, which is the message the runtime is
@@ -58,97 +54,110 @@ export function soleRunningSubagent(
 }
 
 /**
+ * The prompt this run answers, or null before the first one: the uid the bar keys its run on.
+ *
+ * The bar is mounted on `state.streaming`, which `agent_end` clears — but a run that ends without one (a crash,
+ * a dropped event) leaves the bar mounted, and the next `agent_start` would then print the previous run's rate
+ * until its first response ended. A new prompt is the one thing a new run always appends, so it is the reset.
+ */
+function lastUserUid(messages: UiMessage[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') return messages[i].uid;
+  }
+  return null;
+}
+
+/**
  * Live token throughput of the running turn.
  *
- * The readout stays on `NO_RATES` — so the indicator renders only its duration — until
- * there is a measurement worth showing, and it dies with the component, which is what
- * keeps a rate from surviving into the next run.
+ * Event-driven, not polled: the figure is recomputed when the streaming message changes or a response settles,
+ * never on a timer. There is nothing to measure between two of those events — the only mid-call number the
+ * client could make is its own arrival clock, which every hop between the model and the pixel slows down — so
+ * a reading stays on screen until the runtime reports the next one.
  *
- * While a lone `subagent` call runs and no assistant message is streaming, the bar borrows that
- * child's figure (see `subagent-rate.ts`): the child's deltas never reach the pipe, so the turn
- * meter can only fade to nothing for the whole run — a silence that reads as a hung agent. The
- * child's own payload carries the clock, so the fallback reads the card's reader
- * (`resolveSubagentCard`) rather than inventing a second measurement.
+ * The readout stays on `NO_RATES` — so the indicator renders only its duration — until the first response of
+ * the run ends, and it dies with the component, which is what keeps a rate from surviving into the next run.
+ *
+ * While a lone `subagent` call runs and no assistant message is streaming, the bar borrows that child's figure
+ * (see `subagent-rate.ts`): the child's deltas never reach the pipe, so the turn meter can only stay quiet for
+ * the whole run. The child's own payload carries the clock, so the fallback reads the card's reader
+ * (`resolveSubagentCard`) rather than inventing a second measurement, and it re-reads it when the payload
+ * changes — pi-subagent reports at most once a second, so that is the cadence, with no timer of ours.
  */
 export function useTokenRates(): TokenRates {
   const { messages, currentUid, tools } = useChatState();
   const meterRef = useRef<TurnMeter | null>(null);
   if (!meterRef.current) meterRef.current = createTurnMeter();
+  /** The message this render is measuring, so the next one can be folded when it is gone. */
   const targetRef = useRef<UiMessage | null>(null);
-  /** The tools as of the last render: the interval tick must not measure a stale map. */
-  const toolsRef = useRef(tools);
-  toolsRef.current = tools;
+  /** The prompt the metered run answers, so a run the bar never saw end cannot leak its figures. */
+  const runRef = useRef<string | null>(null);
   /** The child the bar is currently timing, and the window meter folded against it. */
   const childRef = useRef<{ id: string; meter: SubagentRateMeter } | null>(
     null,
   );
   const [rates, setRates] = useState<TokenRates>(NO_RATES);
 
-  // Runs after every render, and it is the only thing that tells the meter a response is over: the moment the
-  // streaming target moves, the message it *was* is still in this same array, now carrying the `generated`
-  // pair that `message_end` wrote into it. Nothing else can catch that instant — the next tick may already be
-  // looking at the following call, and a message that ended without ever becoming the target is not this run's.
-  useEffect(() => {
-    const next = streamingMessage(messages, currentUid);
-    const ended = targetRef.current;
-    if (ended && ended.uid !== next?.uid) {
-      const settled = messages.find((m) => m.uid === ended.uid) ?? ended;
-      meterRef.current?.fold(settled);
-    }
-    targetRef.current = next;
-  });
-
+  // Runs after every render, and it is the only thing that measures anything: the moment the streaming target
+  // moves, the message it *was* is still in this same array, now carrying the `generated` pair that
+  // `message_end` wrote into it. Nothing else can catch that instant — the next render may already be looking
+  // at the following call, and a message that ended without ever becoming the target is not this run's.
   useEffect(() => {
     const meter = meterRef.current!;
-    /** The lone running child's speed, or null when the bar has no child to read for. */
-    const childRate = (): SubagentRate | null => {
-      const tool = soleRunningSubagent(toolsRef.current);
-      if (!tool) {
-        childRef.current = null;
-        return null;
-      }
-      if (childRef.current?.id !== tool.toolCallId) {
-        // A different child (or the next run): the window belongs to the card it was folded on.
-        childRef.current = {
-          id: tool.toolCallId,
-          meter: createSubagentRateMeter(),
-        };
-      }
-      const details = resolveSubagentCard(
-        tool.toolName,
-        tool.details,
-        tool.args,
-      );
-      return details
-        ? measureSubagentRate(childRef.current.meter, details, true)
-        : null;
-    };
-    const tick = () => {
-      let next = meter.measure(Date.now(), targetRef.current);
-      if (!targetRef.current) {
-        // Nothing of the parent's own is streaming: if exactly one child runs and has a figure,
-        // that is the speed of this moment — fresher than the meter's fading last reading.
-        const child = childRate();
-        if (child) {
-          next = {
+    const run = lastUserUid(messages);
+    if (runRef.current !== run) {
+      runRef.current = run;
+      meter.reset();
+    }
+    const next = streamingMessage(messages, currentUid);
+    meter.follow(next);
+    const ended = targetRef.current;
+    if (ended && ended.uid !== next?.uid) {
+      const settled = messages.find((m) => m.uid === ended.uid);
+      if (settled) meter.fold(settled);
+    }
+    targetRef.current = next;
+
+    let value = meter.read();
+    if (!next) {
+      // Nothing of the parent's own is streaming: if exactly one child runs and has a figure,
+      // that is the speed of this moment — newer than the run average the meter holds, which
+      // includes the turns before the child was started.
+      const tool = soleRunningSubagent(tools);
+      if (tool) {
+        if (childRef.current?.id !== tool.toolCallId) {
+          // A different child (or the next run): the window belongs to the card it was folded on.
+          childRef.current = {
+            id: tool.toolCallId,
+            meter: createSubagentRateMeter(),
+          };
+        }
+        const details = resolveSubagentCard(
+          tool.toolName,
+          tool.details,
+          tool.args,
+        );
+        const child = details
+          ? measureSubagentRate(childRef.current.meter, details, true)
+          : null;
+        if (child)
+          value = {
             decode: child.rate,
             prefill: null,
             estimated: child.estimated,
           };
-        }
+      } else {
+        childRef.current = null;
       }
-      setRates((prev) =>
-        prev.decode === next.decode &&
-        prev.prefill === next.prefill &&
-        prev.estimated === next.estimated
-          ? prev
-          : next,
-      );
-    };
-    const id = setInterval(tick, TICK_MS);
-    tick();
-    return () => clearInterval(id);
-  }, []);
+    }
+    setRates((prev) =>
+      prev.decode === value.decode &&
+      prev.prefill === value.prefill &&
+      prev.estimated === value.estimated
+        ? prev
+        : value,
+    );
+  }, [messages, currentUid, tools]);
 
   return rates;
 }

@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type {
-  ContentBlock,
-  HostMessage,
-  RpcEvent,
-  Usage,
-} from '../../../../shared/protocol';
+import type { HostMessage, RpcEvent, Usage } from '../../../../shared/protocol';
 import { initialState, reducer } from '../../store';
 import { createTurnMeter, NO_RATES, type MeteredMessage } from './turn-meter';
 
@@ -17,109 +12,121 @@ const usage = (over: Partial<Usage> = {}): Usage => ({
   ...over,
 });
 
-const blocks = (chars: number): ContentBlock[] => [
-  { type: 'text', text: 'x'.repeat(chars) },
-];
+const gen = (outputTokens: number, ms: number) => ({ outputTokens, ms });
 
-const message = (over: Partial<MeteredMessage> = {}): MeteredMessage => ({
-  uid: 'a1',
-  content: [],
-  ...over,
-});
+/** A message the meter has watched stream and the runtime has finished writing. */
+const settled = (over: Partial<MeteredMessage>): MeteredMessage =>
+  ({ uid: 'a1', streaming: false, ...over }) as MeteredMessage;
+
+/** Watch `uid`, then fold its finished message: the pair of calls the hook performs. */
+const watchedFold = (
+  meter: ReturnType<typeof createTurnMeter>,
+  message: MeteredMessage,
+) => {
+  meter.follow({ uid: message.uid, streaming: true });
+  meter.fold(message);
+};
 
 describe('turn meter', () => {
-  it('stays silent without a streaming message or output', () => {
+  it('says nothing until a response has finished', () => {
     const meter = createTurnMeter();
-    expect(meter.measure(0, null)).toEqual(NO_RATES);
-    expect(meter.measure(1000, message())).toEqual(NO_RATES);
-    expect(meter.measure(5000, message({ content: blocks(8) }))).toEqual(
-      NO_RATES,
-    );
+    expect(meter.read()).toEqual(NO_RATES);
+    // A streaming message is never a measurement: `durationMs` does not exist yet.
+    meter.follow({ uid: 'a1', streaming: true });
+    expect(meter.read()).toEqual(NO_RATES);
   });
 
-  it('reports the decode rate of a steady stream', () => {
+  it('folds one finished response into the runtime’s own figure', () => {
     const meter = createTurnMeter();
-    // 40 characters (10 tokens) per second, ticked every second; the first tick
-    // only plants a sample, since one sample is not a rate.
-    meter.measure(1000, message({ content: blocks(40) }));
-    for (let at = 2000; at <= 6000; at += 1000) {
-      expect(
-        meter.measure(at, message({ content: blocks(40 * (at / 1000)) }))
-          .decode,
-      ).toBeCloseTo(10, 0);
-    }
-  });
-
-  it('keeps one continuous rate across the messages of a turn', () => {
-    const meter = createTurnMeter();
-    // Two messages of 10 tokens each a second apart: the turn runs at 10 tokens/second.
-    expect(
-      meter.measure(1000, message({ content: blocks(40) })).decode,
-    ).toBeNull();
-    expect(
-      meter.measure(2000, message({ uid: 'a2', content: blocks(40) })).decode,
-    ).toBeNull(); // the window restarts with the new API call
-    expect(
-      meter.measure(3000, message({ uid: 'a2', content: blocks(80) })).decode,
-    ).toBeCloseTo(10, 0);
-  });
-
-  it('never lets a rate span the gap between two API calls', () => {
-    const meter = createTurnMeter();
-    meter.measure(1000, message({ content: blocks(400) })); // 100 tokens
-    // A tool runs for a second and a half, then the next message starts.
-    const rates = meter.measure(
-      2500,
-      message({ uid: 'a2', content: blocks(40) }),
-    );
-    expect(rates.decode).toBeNull();
-    expect(
-      meter.measure(3000, message({ uid: 'a2', content: blocks(60) })).decode,
-    ).toBeCloseTo(10, 0); // 5 tokens in the 500ms since the first sample of a2
-  });
-
-  it('retires both rates while the model is not generating', () => {
-    const meter = createTurnMeter();
-    meter.measure(
-      1000,
-      message({
-        content: blocks(40),
-        usage: usage({ input: 1000 }),
-        startedAt: 500,
-        firstTokenAt: 1000,
+    // 112 tokens in 3 557 ms of which the first token took 2 037: the server said 73.8 t/s for this call.
+    watchedFold(
+      meter,
+      settled({
+        startedAt: 0,
+        firstTokenAt: 2_037,
+        generated: gen(112, 3_557),
+        usage: usage({ input: 3_551 }),
       }),
     );
-    const streaming = meter.measure(
-      2000,
-      message({
-        content: blocks(80),
-        usage: usage({ input: 1000 }),
-        startedAt: 500,
-        firstTokenAt: 1000,
-      }),
-    );
-    expect(streaming.decode).not.toBeNull();
-    expect(streaming.prefill).toBeCloseTo(2000, 0);
-    // A tool call: nothing arrives, so neither reading describes the current speed.
-    expect(meter.measure(6000, null)).toEqual(NO_RATES);
+    const rates = meter.read();
+    expect(rates.decode).toBeCloseTo(73.8, 0);
+    // 3 551 prompt tokens before that first token.
+    expect(rates.prefill).toBeCloseTo(3_551 / 2.037, -1);
   });
 
-  it('derives the prefill rate once usage and the first token are both known', () => {
+  it('folds a response exactly once, whatever re-reads it', () => {
     const meter = createTurnMeter();
-    const streaming = message({
-      content: blocks(40),
-      usage: usage({ input: 1000 }),
-      startedAt: 1000,
-      firstTokenAt: 1500,
+    const a1 = settled({
+      startedAt: 0,
+      firstTokenAt: 100,
+      generated: gen(200, 4_100),
     });
-    // 1000 prompt tokens in 500ms.
-    expect(meter.measure(1600, streaming).prefill).toBeCloseTo(2000, 0);
-    // Nothing measurable before the first token arrives.
-    const fresh = createTurnMeter();
-    expect(
-      fresh.measure(1600, message({ content: blocks(40), startedAt: 1600 }))
-        .prefill,
-    ).toBeNull();
+    watchedFold(meter, a1);
+    const once = meter.read();
+    meter.fold(a1);
+    meter.fold(a1);
+    expect(meter.read()).toEqual(once);
+  });
+
+  it('folds nothing it did not watch stream', () => {
+    const meter = createTurnMeter();
+    // A response off a reloaded transcript, or one that ended before this component mounted.
+    meter.fold(settled({ uid: 'older', generated: gen(5_000, 1_000) }));
+    expect(meter.read()).toEqual(NO_RATES);
+  });
+
+  it('refuses a response whose pair is incomplete', () => {
+    const meter = createTurnMeter();
+    // No `generated` at all (a deferred response has no duration), and an empty numerator.
+    watchedFold(meter, settled({ uid: 'a1', startedAt: 0, firstTokenAt: 100 }));
+    watchedFold(meter, settled({ uid: 'a2', generated: gen(0, 1_000) }));
+    expect(meter.read()).toEqual(NO_RATES);
+  });
+
+  it('weights the run’s figure by time, not by response count', () => {
+    const meter = createTurnMeter();
+    watchedFold(meter, settled({ uid: 'a1', generated: gen(1_000, 20_000) })); // 50 t/s
+    watchedFold(meter, settled({ uid: 'a2', generated: gen(10, 1_000) })); // 10 t/s, and hardly any time
+    // 1 010 tokens over 21 s — not the average of 50 and 10.
+    expect(meter.read().decode).toBe(48);
+  });
+
+  it('forgets the run when it is reset', () => {
+    const meter = createTurnMeter();
+    watchedFold(meter, settled({ uid: 'a1', generated: gen(200, 4_000) }));
+    expect(meter.read().decode).toBe(50);
+    meter.reset();
+    expect(meter.read()).toEqual(NO_RATES);
+    // Nothing is remembered as watched either: the same settled message, re-offered, folds into nothing.
+    meter.fold(settled({ uid: 'a1', generated: gen(200, 4_000) }));
+    expect(meter.read()).toEqual(NO_RATES);
+  });
+
+  it('keeps the prefill figure of the latest response that reported one', () => {
+    const meter = createTurnMeter();
+    watchedFold(
+      meter,
+      settled({
+        uid: 'a1',
+        startedAt: 0,
+        firstTokenAt: 500,
+        generated: gen(100, 1_500),
+        usage: usage({ input: 1_000 }),
+      }),
+    );
+    expect(meter.read().prefill).toBeCloseTo(2_000, 0);
+    // A response with no prompt to speak of leaves the last measurement standing.
+    watchedFold(
+      meter,
+      settled({
+        uid: 'a2',
+        startedAt: 10_000,
+        firstTokenAt: 10_010,
+        generated: gen(100, 1_500),
+        usage: usage({ input: 5 }),
+      }),
+    );
+    expect(meter.read().prefill).toBeCloseTo(2_000, 0);
   });
 });
 
@@ -133,9 +140,9 @@ describe('turn meter — replayed wire events', () => {
     message: { type: 'rpcEvent', event } satisfies HostMessage,
   });
 
-  it('measures decode and prefill out of the reducer state of a real stream', () => {
+  it('measures nothing while a response streams and the server’s figure once it ends', () => {
     // The shape pi 1.x sends: zeroed usage on every delta, the real figures only at the
-    // first `*_end`, and nothing at all that carries a timestamp.
+    // first `*_end`, and `durationMs` on the settled message alone.
     vi.useFakeTimers();
     vi.setSystemTime(1000);
     let state = reducer(
@@ -148,16 +155,14 @@ describe('turn meter — replayed wire events', () => {
     const target = () =>
       state.messages.find((m) => m.uid === state.currentUid) ?? null;
     const meter = createTurnMeter();
-    expect(meter.measure(Date.now(), target())).toEqual(NO_RATES);
 
-    const rates = [600, 1600, 2600, 3600].map((at, i) => {
+    for (const [i, at] of [2_037, 3_000, 4_000, 4_700].entries()) {
       vi.setSystemTime(1000 + at);
       state = reducer(
         state,
         host({
           type: 'message_update',
-          // The last delta is the block end, where the runtime reports usage at last.
-          usage: i === 3 ? usage({ input: 1000, output: 60 }) : usage(),
+          usage: i === 3 ? usage({ input: 3_551, output: 112 }) : usage(),
           assistantMessageEvent: {
             type: 'thinking_delta',
             contentIndex: 0,
@@ -165,19 +170,15 @@ describe('turn meter — replayed wire events', () => {
           },
         }),
       );
-      return meter.measure(Date.now(), target());
-    });
+      meter.follow(target());
+      // Nothing is measurable mid-call, and the meter does not pretend otherwise.
+      expect(meter.read()).toEqual(NO_RATES);
+    }
 
     const message = state.messages[0];
-    expect(message.firstTokenAt! - message.startedAt!).toBe(600);
-    expect(rates[0].decode).toBeNull();
-    expect(rates[1].decode).toBeCloseTo(15, 0); // 60 characters per second
-    expect(rates[3].decode).toBeCloseTo(15, 0);
-    // 1000 prompt tokens before that first token: 1000 / 0.6s.
-    expect(rates[3].prefill).toBeCloseTo(1000 / 0.6, -1);
+    expect(message.firstTokenAt! - message.startedAt!).toBe(2_037);
 
-    // The message settles and the turn goes quiet: the readout goes back to a duration.
-    vi.setSystemTime(9000);
+    vi.setSystemTime(4781);
     state = reducer(
       state,
       host({
@@ -185,95 +186,22 @@ describe('turn meter — replayed wire events', () => {
         message: {
           role: 'assistant',
           content: [],
-          usage: usage({ output: 60 }),
+          // req=45 of a live capture: 112 tokens, 3 557 ms of the runtime's clock, server said 73.8 t/s.
+          usage: usage({ input: 3_551, output: 112, totalTokens: 3_663 }),
+          durationMs: 3_557,
         },
       }),
     );
+    const ended = state.messages[0];
+    expect(ended.generated).toEqual({ outputTokens: 112, ms: 3_557 });
+    meter.fold(ended);
+    expect(meter.read().decode).toBeCloseTo(73.8, 0);
+    expect(meter.read().prefill).toBeCloseTo(3_551 / 2.037, -1);
+
+    // The turn goes quiet: the last measurement stands, because it is a fact about the run, not a heartbeat.
+    vi.setSystemTime(20_000);
     state = reducer(state, host({ type: 'agent_end' }));
-    expect(meter.measure(Date.now(), target())).toEqual(NO_RATES);
-  });
-});
-
-describe('turn meter — the runtime’s own measurements', () => {
-  /** A response that ended, as the store holds it: the pair arrived with `message_end`. */
-  const settled = (over: Partial<MeteredMessage>): MeteredMessage =>
-    message({ streaming: false, ...over });
-
-  const gen = (outputTokens: number, ms: number) => ({ outputTokens, ms });
-
-  it('starts the next call at the speed the runtime reported for the last one', () => {
-    const meter = createTurnMeter();
-    meter.measure(1000, message({ content: blocks(400) }));
-    meter.measure(2000, message({ content: blocks(800) }));
-    // 200 output tokens in 4 s of the model’s own time: 50 t/s, whatever the client’s window thought.
-    const a1 = settled({
-      content: blocks(800),
-      usage: usage({ output: 200 }),
-      generated: gen(200, 4000),
-    });
-    meter.fold(a1);
-    meter.fold(a1); // a tick that re-reads the same response folds it once
-
-    // The window of a call that has barely started cannot say anything yet — so the readout says what the
-    // runtime already proved, instead of staying blank until the characters add up.
-    expect(
-      meter.measure(3000, message({ uid: 'a2', content: blocks(40) })).decode,
-    ).toBe(50);
-  });
-
-  it('does not charge the model for reading its prompt', () => {
-    const meter = createTurnMeter();
-    meter.measure(1000, message({ uid: 'a1', content: blocks(40) }));
-    // The measured case: 29 output tokens in a 6 598 ms response whose first token took 6 400 ms. The raw
-    // pair is 4.4 t/s; the time the model actually spent writing is 250 ms of the floor.
-    meter.fold(
-      settled({
-        uid: 'a1',
-        startedAt: 0,
-        firstTokenAt: 6_400,
-        generated: gen(29, 6_598),
-      }),
-    );
-    expect(
-      meter.measure(7000, message({ uid: 'a2', content: blocks(40) })).decode,
-    ).toBe(116);
-  });
-
-  it('weights the run’s figure by time, not by response count', () => {
-    const meter = createTurnMeter();
-    meter.measure(1000, message({ uid: 'a1', content: blocks(40) }));
-    meter.fold(settled({ uid: 'a1', generated: gen(1_000, 20_000) })); // 50 t/s
-    meter.measure(21000, message({ uid: 'a2', content: blocks(40) }));
-    meter.fold(settled({ uid: 'a2', generated: gen(10, 1_000) })); // 10 t/s, and hardly any time
-    // 1010 tokens over 21 s — not the average of 50 and 10.
-    expect(
-      meter.measure(22000, message({ uid: 'a3', content: blocks(40) })).decode,
-    ).toBe(48);
-  });
-
-  it('lets the live window move the figure, but not outrun it twice over', () => {
-    const meter = createTurnMeter();
-    meter.measure(1000, message({ uid: 'a1', content: blocks(40) }));
-    meter.fold(settled({ uid: 'a1', generated: gen(200, 4000) })); // 50 t/s
-    meter.measure(3000, message({ uid: 'a2', content: blocks(40) }));
-    // 500 characters in half a second reads as 1000 t/s on the client clock. The estimate is trusted —
-    // this model has been measured at 2.5 c/t, so the real figure may be far above 50 — but only to twice
-    // the measured speed, because the interval also contains the network, the stdio hop and the renderer.
-    const burst = meter.measure(
-      3500,
-      message({ uid: 'a2', content: blocks(2_040) }),
-    );
-    expect(burst.decode).toBe(100);
-  });
-
-  it('folds nothing it did not watch stream', () => {
-    const meter = createTurnMeter();
-    // A response off a reloaded transcript, handed in before this run began.
-    meter.fold(settled({ uid: 'older', generated: gen(5_000, 1_000) }));
-    meter.measure(1000, message({ uid: 'a1', content: blocks(40) }));
-    // A short response that the window cannot time either: still no figure to show.
-    expect(
-      meter.measure(1100, message({ uid: 'a2', content: blocks(40) })).decode,
-    ).toBeNull();
+    meter.follow(target());
+    expect(meter.read().decode).toBeCloseTo(73.8, 0);
   });
 });

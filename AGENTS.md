@@ -43,6 +43,7 @@ F5 ("Run Amulet Extension") launches an Extension Development Host; the `pnpm: w
 | `node scripts/stop-probe.mjs "note"` | The whole stop-a-hung-command chain against a live model turn: `NESTED=1` stops a command a _subagent_ made instead; `STOP_RUN=1` stops the _run_ through pi-subagent's stop API; `WITH_EXTENSIONS=a.ts:b.ts` puts extensions in front of the copy your settings autoload (colon-separated, and it implies `--no-extensions`) |
 | `node scripts/mcp-probe.mjs --cli` | Byte parity of `shared/pi-mcp.ts` against the installed runtime's `loadMcpConfig`/`updateMcpServerConfig`, then the real `pi mcp list --json` |
 | `node scripts/notify-probe.mjs` | The OS notification chain against the live desktop: resolves the window, posts a banner with a click action, prints the id, activates the window if the banner is clicked |
+| `node scripts/rate-probe.mjs "<prompt>" /tmp/rate-events.jsonl` then `node scripts/rate-analyze.mjs /tmp/rate-events.jsonl` | The throughput readout against the model server's own clock: the probe timestamps every wire event of one live turn, the analyzer prints per message the runtime's `durationMs`, the client's time-to-first-token and the rate each formula gives — read it beside the server's `gen=<n>t/s` lines |
 
 The bridge and stop probes need `node esbuild.mjs` to have produced the bundle first.
 
