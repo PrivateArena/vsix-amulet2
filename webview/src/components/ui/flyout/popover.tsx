@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { useClickOutside } from '../../../hooks/use-click-outside';
 import { useEscapeKey } from '../../../hooks/use-escape-key';
-import { placeVerticalTop } from './placement';
+import { flipVerticalSide, placeVerticalTop } from './placement';
 import './popover.scss';
 
 // Positioning is computed in JS against the viewport, so these px/ms values
@@ -273,10 +273,20 @@ export function Flyout({
     const originY = cbRect ? cbRect.top + cb!.clientTop : 0;
 
     // The height is read from the mounted box (this runs in a layout effect, so the
-    // box is laid out before the browser paints), and the top edge is clamped so the
-    // whole box stays inside the viewport rather than hanging past its bottom.
+    // box is laid out before the browser paints). The measured height first decides
+    // the side — a `top` box that does not fit above its trigger would be clamped
+    // onto the trigger and eat the click meant for it — and only then is the top
+    // edge clamped so the box stays inside the viewport.
     const height = popoverRef.current?.offsetHeight ?? 0;
-    const top = placeVerticalTop(resolvedSide, {
+    const placedSide = flipVerticalSide(resolvedSide, {
+      triggerTop: r.top,
+      triggerBottom: r.bottom,
+      viewportHeight: vh,
+      gap,
+      margin,
+      height,
+    });
+    const top = placeVerticalTop(placedSide, {
       triggerTop: r.top,
       triggerBottom: r.bottom,
       viewportHeight: vh,
@@ -290,7 +300,7 @@ export function Flyout({
       top: Math.round(top - originY),
       minWidth: minW,
     };
-    return { side: resolvedSide, style };
+    return { side: placedSide, style };
   }, [sideVertical, align, minWidth, gap]);
 
   const reposition = useCallback(() => {

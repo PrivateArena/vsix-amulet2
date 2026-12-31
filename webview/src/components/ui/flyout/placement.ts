@@ -25,6 +25,35 @@ export interface FloatingBox {
 }
 
 /**
+ * The side a box should actually take when the requested one has no room for it.
+ *
+ * `placeVerticalTop` keeps a box on screen, but a `top` box that cannot fit above a
+ * trigger is clamped to the viewport's top margin — which paints it over its own
+ * trigger. For a hover surface that is fatal: the tip covers the button that spawned
+ * it, the pointer never leaves the tip, and the click lands on the tip instead. So a
+ * side choice is only final once the measured height is known: flip to the other side
+ * when that one can actually hold the box. A box taller than both sides keeps its
+ * requested side and lets `placeVerticalTop` clamp it — the scrollable transcript
+ * tips are that case, and their body is meant to be entered.
+ */
+export function flipVerticalSide(
+  side: 'top' | 'bottom',
+  box: FloatingBox,
+): 'top' | 'bottom' {
+  if (box.height <= 0) return side;
+  const roomAbove = box.triggerTop - box.gap - box.margin;
+  const roomBelow =
+    box.viewportHeight - box.triggerBottom - box.gap - box.margin;
+  const room = side === 'top' ? roomAbove : roomBelow;
+  if (box.height <= room) return side;
+  // Only a side that can actually hold the box is worth flipping to; when neither
+  // fits, keep the requested side and let the clamp deal with the overflow.
+  const other = side === 'top' ? roomBelow : roomAbove;
+  if (box.height > other) return side;
+  return side === 'top' ? 'bottom' : 'top';
+}
+
+/**
  * The box's top edge in viewport coordinates, on `side`, clamped into the viewport.
  *
  * A `height` of 0 (the box has not been laid out) leaves the anchor at the trigger,

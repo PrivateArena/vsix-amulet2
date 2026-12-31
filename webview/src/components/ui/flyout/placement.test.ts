@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeVerticalTop } from './placement';
+import { flipVerticalSide, placeVerticalTop } from './placement';
 
 const VH = 800;
 const GAP = 6;
@@ -59,5 +59,30 @@ describe('placeVerticalTop', () => {
   it('uses the trigger edge as the anchor before the box has a measured height', () => {
     expect(placeVerticalTop('bottom', box(300, 0))).toBe(326);
     expect(placeVerticalTop('top', box(300, 0))).toBe(294);
+  });
+});
+
+describe('flipVerticalSide', () => {
+  it('keeps a side that can hold the box', () => {
+    expect(flipVerticalSide('top', box(600, 300))).toBe('top');
+    expect(flipVerticalSide('bottom', box(200, 300))).toBe('bottom');
+  });
+
+  it('flips a top box that does not fit above its trigger to the bottom', () => {
+    // The header case: a trigger at the top of the viewport, so a tip kept on top
+    // would clamp onto the very button that opened it and eat the click.
+    expect(flipVerticalSide('top', box(40, 300))).toBe('bottom');
+  });
+
+  it('flips a bottom box that does not fit below its trigger to the top', () => {
+    expect(flipVerticalSide('bottom', box(680, 300))).toBe('top');
+  });
+
+  it('keeps a box taller than both sides on the requested side', () => {
+    expect(flipVerticalSide('bottom', box(400, VH))).toBe('bottom');
+  });
+
+  it('keeps the requested side before the box has a measured height', () => {
+    expect(flipVerticalSide('top', box(40, 0))).toBe('top');
   });
 });

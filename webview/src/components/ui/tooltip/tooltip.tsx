@@ -65,7 +65,14 @@ export function Tooltip({
   if (!isValidElement(children)) return children;
 
   const empty = content == null || content === '';
-  const popoverClassName = ['tooltip', className].filter(Boolean).join(' ');
+  // A string tip is decoration the pointer must never have to enter or land on, so
+  // its surface takes no pointer events: it cannot cover a control and eat the
+  // click. A node/function tip may carry a close button or a scroll body and stays
+  // interactive.
+  const plain = typeof content === 'string';
+  const popoverClassName = ['tooltip', plain && 'tooltip--plain', className]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <Flyout
